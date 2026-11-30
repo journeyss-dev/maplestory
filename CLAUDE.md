@@ -32,5 +32,5 @@ React + Vite로 만든 계산기 MVP.
 ```
 
 ## Git
-- 원격: `https://github.com/journeyss-dev/mvp-calculator.git` (브랜치 `main`)
+- 원격: `https://github.com/journeyss-dev/maplestory.git` (브랜치 `main`)
 - 이 저장소의 로컬 `user.name`은 `journeyss-dev`. 계정이 다른 전역 설정을 따르지 않도록 로컬 설정을 유지한다.
