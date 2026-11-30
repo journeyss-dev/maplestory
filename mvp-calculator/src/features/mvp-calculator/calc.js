@@ -1,7 +1,9 @@
 // MVP 계산기 순수 계산 로직 (React 비의존). 금액 단위: 원 / 캐시 / 크레딧, 메소는 "억" 단위.
 
-export const CARD_BONUS_RATE = 0.07 // 카드결제 추가 충전율
-export const CARD_PAY_LIMIT = 720000 // 카드결제 한도(원)
+export const CARD_BONUS_RATE = 0.07 // 카드결제 추가 충전율 (CARD_TIER_LIMIT까지)
+export const CARD_TIER_LIMIT = 720000 // 이 금액까지는 7%, 초과분은 아래 비율로 충전(원)
+export const CARD_EXTRA_RATE = 0.012 // CARD_TIER_LIMIT 초과분의 추가 충전율
+export const GIFT_CASH_MAX = 600000 // 상품권으로 구매할 수 있는 최대 캐시
 export const MESO_SELL_FEE = 0.03 // 경매장 판매 수수료
 export const GIFT_DISCOUNT_DEFAULT = 6 // 상품권 기본 할인율(%)
 
@@ -10,15 +12,26 @@ export const num = (v) => {
   return Number.isFinite(n) ? n : 0
 }
 
-/** 카드결제: 결제금액 → 실제 충전 캐시 (한도 초과분은 잘라낸다) */
+/**
+ * 카드결제: 결제금액 → 실제 충전 캐시.
+ * 720,000원까지는 7% 추가 충전, 초과한 금액에는 1.2% 추가 충전을 적용한다.
+ * (예: 800,000원 → 720,000×1.07 + 80,000×1.012 = 851,360)
+ */
 export function cardCharge(pay) {
-  const raw = Math.max(0, Math.floor(num(pay)))
-  const paid = Math.min(raw, CARD_PAY_LIMIT)
+  const paid = Math.max(0, Math.floor(num(pay)))
+  const base = Math.min(paid, CARD_TIER_LIMIT)
+  const over = paid - base
   return {
     paid,
-    cash: Math.round(paid * (1 + CARD_BONUS_RATE)),
-    overLimit: raw > CARD_PAY_LIMIT,
+    base, // 7% 적용 금액
+    over, // 1.2% 적용 금액 (초과분)
+    cash: Math.round(base * (1 + CARD_BONUS_RATE) + over * (1 + CARD_EXTRA_RATE)),
   }
+}
+
+/** 상품권 구매 캐시를 0 ~ 최대값(600,000) 사이로 맞춘다 */
+export function clampGiftCash(cash) {
+  return Math.min(GIFT_CASH_MAX, Math.max(0, Math.floor(num(cash))))
 }
 
 /** 상품권 구매: 구매 캐시 + 할인율(%, 0.1 단위) → 실제 사용 현금 */

@@ -5,7 +5,7 @@ import { usePersistentState } from '../../hooks/usePersistentState.js'
 import NumInput from '../../components/NumInput.jsx'
 import {
   num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, marketConversion,
-  fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_PAY_LIMIT, MESO_SELL_FEE, netOf,
+  fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_LIMIT, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
 import {
@@ -15,10 +15,11 @@ import {
 const NO_PRICE = '가격을 설정하지 않았습니다.' // 가격이 0(미설정)이라 계산할 수 없을 때 공통 안내
 // 계산에 쓸 가격 기준(최저가/평균가)이 0일 때의 안내. 선택한 기준만 확인하고 다른 쪽 값으로 대신하지 않는다.
 const basisMsg = (basis) => `${basis === 'min' ? '최저가' : '평균가'}를 설정하지 않았습니다.`
+const pct = (rate) => Math.round(rate * 1000) / 10 // 0.07 → 7 (부동소수점 오차 없이 퍼센트로 표시)
 const WARN_EOK = 500 // 시세가 이 값(억)을 넘으면 단위 오입력으로 보고 빨간색으로 표시
 
 const DEFAULTS = {
-  cardPay: '700000',
+  cardPay: '720000', // 카드결제 7% 추가 충전이 적용되는 최대 금액
   giftCash: '0',
   giftDiscount: String(GIFT_DISCOUNT_DEFAULT),
   basis: 'min', // 기본 가격 기준: 현재 최저가
@@ -32,25 +33,28 @@ const DEFAULTS = {
   spentManual: null, // 실제 사용 현금 직접 입력값 (null이면 자동 계산)
 }
 
-const STORAGE_KEY = 'mvp-calculator:v4'
+const STORAGE_KEY = 'mvp-calculator:v5'
 
-// v3 저장값이 있으면 입력값은 그대로 가져오고, 기본값이던 시세 0만 빈 값으로 바꿔서 이어 쓴다.
-function migrateFromV3() {
+// 이전 버전(v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
+//  - 시세 "0"(v3까지의 기본값) → 빈 값
+//  - 카드결제 "700000"(v4까지의 기본값) → 720000
+function migrateFromPrevious() {
   try {
     if (localStorage.getItem(STORAGE_KEY) !== null) return null
-    const old = JSON.parse(localStorage.getItem('mvp-calculator:v3'))
+    const old = JSON.parse(localStorage.getItem('mvp-calculator:v4') ?? localStorage.getItem('mvp-calculator:v3'))
     if (!old || typeof old !== 'object') return null
     const clear = (v) => (v === '0' || v === 0 ? '' : v)
     const prices = Object.fromEntries(
       Object.entries(old.prices ?? {}).map(([k, p]) => [k, { min: clear(p?.min), avg: clear(p?.avg) }]),
     )
     const customItems = (old.customItems ?? []).map((c) => ({ ...c, min: clear(c.min), avg: clear(c.avg) }))
-    return { ...DEFAULTS, ...old, prices: { ...DEFAULTS.prices, ...prices }, customItems }
+    const cardPay = old.cardPay === '700000' ? DEFAULTS.cardPay : old.cardPay
+    return { ...DEFAULTS, ...old, cardPay, prices: { ...DEFAULTS.prices, ...prices }, customItems }
   } catch {
     return null
   }
 }
-const INITIAL = migrateFromV3() ?? DEFAULTS
+const INITIAL = migrateFromPrevious() ?? DEFAULTS
 
 function Field({ label, hint, ...input }) {
   return (
@@ -220,7 +224,7 @@ export default function MvpCalculatorPage() {
 
   const r = useMemo(() => {
     const card = cardCharge(f.cardPay)
-    const giftCash = Math.max(0, Math.floor(num(f.giftCash)))
+    const giftCash = clampGiftCash(f.giftCash) // 저장된 값이 최대치를 넘어도 600,000으로 계산
     const giftCost = giftCardCost(giftCash, f.giftDiscount)
     const autoCash = card.cash + giftCash
     const autoSpent = card.paid + giftCost
@@ -295,15 +299,19 @@ export default function MvpCalculatorPage() {
         <h2>1. 캐시 충전</h2>
         <div className="grid2">
           <div>
-            <h3>카드결제 <small className="muted">7% 추가 충전 · 한도 {fmt(CARD_PAY_LIMIT)}원</small></h3>
+            <h3>카드결제 <small className="muted">{fmt(CARD_TIER_LIMIT)}원까지 {pct(CARD_BONUS_RATE)}% · 초과분 {pct(CARD_EXTRA_RATE)}% 추가 충전</small></h3>
             <Field label="결제금액" value={f.cardPay} onChange={set('cardPay')} suffix="원" />
             <p className="line">충전 캐시 <strong>{fmt(card.cash)}</strong></p>
-            {card.overLimit && <p className="warn">한도({fmt(CARD_PAY_LIMIT)}원)를 넘어 한도까지만 계산했습니다.</p>}
+            {card.over > 0 && (
+              <p className="muted small">
+                {fmt(card.base)}원 × {pct(CARD_BONUS_RATE)}% + 초과 {fmt(card.over)}원 × {pct(CARD_EXTRA_RATE)}% 추가 충전
+              </p>
+            )}
           </div>
           <div>
             <h3>상품권 구매</h3>
             <div className="row2">
-              <Field label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" />
+              <Field label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" max={GIFT_CASH_MAX} hint={`최대 ${fmt(GIFT_CASH_MAX)}캐시`} />
               <Field label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} />
             </div>
             <p className="line">실제 사용 현금 <strong>{fmt(giftCost)}원</strong></p>
@@ -425,7 +433,7 @@ export default function MvpCalculatorPage() {
             </tbody>
           </table>
         </div>
-        <p className="muted small">크레딧 가격은 고정값입니다. 수수료 {MESO_SELL_FEE * 100}% 후 메소 기준이며, 로얄스타일·원더베리는 위 설정표의 낱개 시세를 사용합니다.</p>
+        <p className="muted small">크레딧 가격은 고정값입니다. 수수료 {pct(MESO_SELL_FEE)}% 후 메소 기준이며, 로얄스타일·원더베리는 위 설정표의 낱개 시세를 사용합니다.</p>
         {num(f.credit) > 0 && (
           credit.plan.length > 0 ? (
             <div className="plan">
@@ -437,7 +445,7 @@ export default function MvpCalculatorPage() {
               </ul>
               <p className="line">
                 판매 메소 <strong>{fmtEok(credit.netMeso, 2)}억</strong>
-                <span className="muted"> (수수료 {MESO_SELL_FEE * 100}% 후) · 남는 크레딧 {fmt(credit.leftover)}</span>
+                <span className="muted"> (수수료 {pct(MESO_SELL_FEE)}% 후) · 남는 크레딧 {fmt(credit.leftover)}</span>
               </p>
             </div>
           ) : <p className="warn small">{basisMsg(f.basis)}</p>

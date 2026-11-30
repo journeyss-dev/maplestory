@@ -1,15 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
 })
 
-test('카드결제: 72만원 한도 초과분은 잘린다', () => {
-  const r = cardCharge(800000)
-  assert.equal(r.paid, 720000)
-  assert.equal(r.overLimit, true)
+test('카드결제: 72만원까지 7%, 초과분은 1.2%', () => {
+  assert.equal(cardCharge(720000).cash, 770400)
+  const r = cardCharge(800000) // 720,000×1.07 + 80,000×1.012
+  assert.equal(r.paid, 800000)
+  assert.equal(r.base, 720000)
+  assert.equal(r.over, 80000)
+  assert.equal(r.cash, 851360)
+  assert.equal(cardCharge(0).cash, 0)
+})
+
+test('상품권 구매 캐시는 최대 600,000으로 제한', () => {
+  assert.equal(clampGiftCash(700000), 600000)
+  assert.equal(clampGiftCash(600000), 600000)
+  assert.equal(clampGiftCash(-5), 0)
+  assert.equal(clampGiftCash(''), 0)
 })
 
 test('상품권: 10만 캐시, 6% → 94,000원', () => {

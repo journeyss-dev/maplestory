@@ -28,8 +28,9 @@ const toNumber = (raw) => {
  * 1,000 단위 콤마가 자동으로 찍히는 숫자 입력칸. value/onChange는 콤마 없는 원본 문자열을 주고받는다.
  * step: 지정하면 −/+ 버튼과 ↑↓ 키로 해당 단위만큼 증감한다.
  * warnAbove: 이 값을 넘으면 빨간색으로 표시한다.
+ * max: 입력할 수 있는 최댓값. 넘는 값을 입력하면 max로 맞춘다.
  */
-export default function NumInput({ value, onChange, step, warnAbove, suffix, className = '', ...rest }) {
+export default function NumInput({ value, onChange, step, warnAbove, max, suffix, className = '', ...rest }) {
   const ref = useRef(null)
   const caret = useRef(null) // 입력 직후 커서 앞에 있던 "숫자 개수"
 
@@ -53,7 +54,9 @@ export default function NumInput({ value, onChange, step, warnAbove, suffix, cla
     const el = e.target
     const before = el.value.slice(0, el.selectionStart ?? el.value.length)
     caret.current = [...before].filter((c) => c !== ',').length // 콤마를 뺀 글자 수(소수점 포함)
-    onChange(clean(el.value))
+    const next = clean(el.value)
+    // max가 있으면 그 값을 넘는 입력은 max로 맞춘다
+    onChange(max != null && toNumber(next) > max ? String(max) : next)
   }
 
   const bump = (dir) => {
