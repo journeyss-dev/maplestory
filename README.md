@@ -1,6 +1,6 @@
 # MVP 계산기
 
-의존성 없는 순수 HTML/CSS/JS 계산기 MVP.
+React + Vite 계산기 MVP.
 
 ## 기능
 - 사칙연산(+, −, ×, ÷), 소수점, %, 지우기(⌫), 전체 초기화(AC)
@@ -9,9 +9,13 @@
 - 라이트/다크 모드 자동 대응
 
 ## 실행
-`index.html`을 브라우저에서 열면 됩니다.
+```
+npm install
+npm run dev
+```
 
-## 구조
-- `index.html` — 화면 구조
-- `style.css` — 스타일
-- `calc.js` — 계산 로직
+## 테스트 / 빌드
+```
+npm test
+npm run build
+```
