@@ -164,6 +164,16 @@ npm run dev
 | `npm run build` | `dist/`에 프로덕션 빌드 |
 | `npm test` | 계산 로직 단위 테스트 |
 
+### 배포 (GitHub Pages)
+`main` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트와 빌드를 한 뒤 자동으로 배포합니다.
+
+- 주소: <https://journeyss-dev.github.io/maplestory/> (MVP 계산기는 `/maplestory/mvp-calculator`)
+- **최초 1회 설정:** 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 선택해야 합니다.
+- 프로젝트 사이트라서 빌드할 때만 주소 기준 경로(`base`)가 `/maplestory/`로 바뀝니다. 개발 서버(`npm run dev`)는 그대로 `/`에서 열립니다.
+- GitHub Pages는 서버 라우팅이 없어서, 빌드 결과의 `index.html`을 `404.html`로도 복사해 `/maplestory/mvp-calculator` 같은 주소를 새로고침해도 열리게 합니다.
+- 배포용 빌드를 로컬에서 확인하려면 `npm run build` 후 `npm run preview`를 실행하고 <http://localhost:4173/maplestory/> 를 엽니다.
+- 배포 사이트는 누구나 볼 수 있으므로 `.env`의 API 키가 화면 코드에 들어가지 않게 주의하세요. (현재 화면은 키를 사용하지 않습니다.)
+
 ### 폴더 구조
 ```
 maplestory/

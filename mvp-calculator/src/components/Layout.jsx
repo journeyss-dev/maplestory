@@ -19,7 +19,7 @@ const Moon = () => (
 
 const Brand = ({ onClick }) => (
   <Link to="/" className="brand" onClick={onClick}>
-    <img src="/apple-touch-icon.png" alt="" className="brand-icon" width="28" height="28" />
+    <img src={`${import.meta.env.BASE_URL}apple-touch-icon.png`} alt="" className="brand-icon" width="28" height="28" />
     <span>{SITE_NAME}</span>
   </Link>
 )
