@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -93,4 +93,16 @@ test('크레딧 계획: 가격·시세 미입력 품목은 제외', () => {
   assert.equal(r.best, null)
   assert.equal(r.netMeso, 0)
   assert.equal(r.leftover, 1000)
+})
+
+test('억 단위 표시: 소수점 셋째 자리에서 반올림 (둘째 자리까지 표시)', () => {
+  assert.equal(fmtEok(1.255), '1.26') // 부동소수점 오차로 1.25가 되면 안 된다
+  assert.equal(fmtEok(1.254), '1.25')
+  assert.equal(fmtEok(1.1), '1.1')
+  assert.equal(fmtEok(2), '2')
+  assert.equal(fmtEok(1234.567), '1,234.57')
+  assert.equal(fmtEok(0.005), '0.01')
+  assert.equal(roundDecimal(1.005, 2), 1.01)
+  assert.equal(roundDecimal(-1.255, 2), -1.26)
+  assert.equal(roundDecimal(0, 2), 0)
 })

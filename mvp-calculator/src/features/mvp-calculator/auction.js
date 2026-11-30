@@ -1,7 +1,7 @@
 // 메이플옥션 시세 자동 갱신 (사전 구현).
 // 메이플옥션 API가 제공되기 전까지는 AUCTION_API_READY = false 이며, 새로고침 버튼은 안내 문구만 보여준다.
 // API가 생기면 fetchAuctionPrices만 구현하고 AUCTION_API_READY를 true로 바꾸면 된다.
-import { searchRange } from './calc.js'
+import { searchRange, roundDecimal } from './calc.js'
 
 export const AUCTION_API_READY = false
 export const NOT_READY_MESSAGE = '메이플 옥션 API기능이 추가되면 구현될 기능입니다.'
@@ -40,7 +40,7 @@ export async function fetchAuctionPrices(requests) {
   throw new Error(NOT_READY_MESSAGE)
 }
 
-const round2 = (n) => String(Math.round(n * 100) / 100)
+const round2 = (n) => String(roundDecimal(n, 2)) // 소수점 셋째 자리에서 반올림
 
 /**
  * 조회 결과를 입력 상태에 반영한다.

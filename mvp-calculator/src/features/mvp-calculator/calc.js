@@ -159,5 +159,17 @@ export function marketConversion(cash, marketRate, bucketRate, spent) {
 }
 
 export const fmt = (n) => Math.round(n).toLocaleString('ko-KR')
-export const fmtEok = (n, digits = 1) =>
-  n.toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: digits })
+/**
+ * 소수점 아래 digits자리까지 반올림한다 (기본 2자리 = 셋째 자리에서 반올림, 5는 올림).
+ * 1.255 같은 값이 부동소수점 오차로 1.25가 되지 않도록 지수 표기로 자릿수를 옮겨 계산한다.
+ */
+export function roundDecimal(n, digits = 2) {
+  if (!Number.isFinite(n)) return 0
+  if (String(n).includes('e')) return Number(n.toFixed(digits)) // 아주 작거나 큰 수는 표기법이 달라 기본 방식 사용
+  const sign = n < 0 ? -1 : 1
+  return sign * Number(`${Math.round(Number(`${Math.abs(n)}e${digits}`))}e-${digits}`) || 0
+}
+
+/** 억 단위 메소 표시: 소수점 둘째 자리까지 (셋째 자리에서 반올림), 불필요한 0은 생략 */
+export const fmtEok = (n, digits = 2) =>
+  roundDecimal(n, digits).toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: digits })
