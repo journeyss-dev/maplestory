@@ -23,10 +23,10 @@ test('검색 요청: 같은 key는 한 번만, 이름은 괄호 없이, 가격 �
   assert.equal(reqs.find((r) => r.key === 'c1').custom, true)
 })
 
-test('기본 시세는 모든 품목이 0(미설정)이다', () => {
+test('기본 시세는 모든 품목이 빈 값(미설정)이다', () => {
   const keys = Object.keys(DEFAULT_PRICES)
   assert.equal(keys.length, 9)
-  assert.ok(keys.every((k) => DEFAULT_PRICES[k].min === '0' && DEFAULT_PRICES[k].avg === '0'))
+  assert.ok(keys.every((k) => DEFAULT_PRICES[k].min === '' && DEFAULT_PRICES[k].avg === ''))
 })
 
 test('결과 반영: 검색된 값은 갱신하고, 검색 안 된 수동 품목은 안내 대상으로 모은다', () => {

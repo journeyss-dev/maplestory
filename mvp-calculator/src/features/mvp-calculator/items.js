@@ -23,10 +23,10 @@ export const CREDIT_ITEMS = [
 
 export const itemLabel = (i) => (i.pack ? `${i.name} (${i.pack})` : i.name)
 
-// 초기 시세: 모두 0(미설정). 0이면 계산하지 않고 "가격을 설정하지 않았습니다."를 보여준다.
-const zero = () => ({ min: '0', avg: '0' })
+// 초기 시세: 모두 빈 값(미설정). 비어 있거나 0이면 계산하지 않고 "가격을 설정하지 않았습니다."를 보여준다.
+const blank = () => ({ min: '', avg: '' })
 export const DEFAULT_PRICES = Object.fromEntries(
   [...AUCTION_ITEMS.map((i) => i.key), ...CREDIT_ITEMS.map((i) => i.key)]
     .filter((k, i, all) => all.indexOf(k) === i)
-    .map((k) => [k, zero()]),
+    .map((k) => [k, blank()]),
 )

@@ -6,6 +6,10 @@
 - `mvp-calculator/` — React + Vite 계산기 MVP. 자세한 내용은 `mvp-calculator/CLAUDE.md` 참고
 - 새 앱은 루트 아래 새 폴더로 만들고, 각 폴더가 자체 `package.json`과 `CLAUDE.md`를 가진다.
 
+## 문서
+- 루트 `README.md`는 사이트 **사용 설명서**다. 기능·화면·계산 규칙이 바뀌면 함께 갱신하고, 새 도구는 README의 "도구 설명서 템플릿" 형식으로 섹션을 추가한다
+- 개발자·AI용 상세 규칙은 각 앱 폴더의 `CLAUDE.md`에 둔다 (README와 내용이 겹치지 않게 사용자 설명은 README, 구현 규칙은 CLAUDE.md)
+
 ## 공통 규칙
 - 모든 npm 명령은 해당 앱 폴더 안에서 실행한다 (루트에는 `package.json`이 없다).
 - 넥슨 API 키는 각 앱 폴더의 `.env`에 `NEXON_API_KEY`로 저장하고 절대 커밋하지 않는다. 템플릿은 `.env.example`.

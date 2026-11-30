@@ -32,6 +32,26 @@ const DEFAULTS = {
   spentManual: null, // 실제 사용 현금 직접 입력값 (null이면 자동 계산)
 }
 
+const STORAGE_KEY = 'mvp-calculator:v4'
+
+// v3 저장값이 있으면 입력값은 그대로 가져오고, 기본값이던 시세 0만 빈 값으로 바꿔서 이어 쓴다.
+function migrateFromV3() {
+  try {
+    if (localStorage.getItem(STORAGE_KEY) !== null) return null
+    const old = JSON.parse(localStorage.getItem('mvp-calculator:v3'))
+    if (!old || typeof old !== 'object') return null
+    const clear = (v) => (v === '0' || v === 0 ? '' : v)
+    const prices = Object.fromEntries(
+      Object.entries(old.prices ?? {}).map(([k, p]) => [k, { min: clear(p?.min), avg: clear(p?.avg) }]),
+    )
+    const customItems = (old.customItems ?? []).map((c) => ({ ...c, min: clear(c.min), avg: clear(c.avg) }))
+    return { ...DEFAULTS, ...old, prices: { ...DEFAULTS.prices, ...prices }, customItems }
+  } catch {
+    return null
+  }
+}
+const INITIAL = migrateFromV3() ?? DEFAULTS
+
 function Field({ label, hint, ...input }) {
   return (
     <label className="field">
@@ -139,7 +159,7 @@ function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market,
 }
 
 export default function MvpCalculatorPage() {
-  const [saved, setForm] = usePersistentState('mvp-calculator:v3', DEFAULTS)
+  const [saved, setForm] = usePersistentState(STORAGE_KEY, INITIAL)
   const { headerSlot } = useOutletContext() ?? {}
   const [modalOpen, setModalOpen] = useState(false)
   const [toast, setToast] = useState(null) // { id, msg }
@@ -164,13 +184,13 @@ export default function MvpCalculatorPage() {
   const setCustom = (id, field) => (v) =>
     setForm({ ...f, customItems: f.customItems.map((c) => (c.id === id ? { ...c, [field]: v } : c)) })
   const addCustom = () =>
-    setForm({ ...f, customItems: [...f.customItems, { id: `c${Date.now()}`, name: '', cashPrice: '', min: '0', avg: '0' }] })
+    setForm({ ...f, customItems: [...f.customItems, { id: `c${Date.now()}`, name: '', cashPrice: '', min: '', avg: '' }] })
   // 시세 설정표의 최저가·평균가를 모두 0으로 되돌린다 (기본 품목 + 수동 추가 품목)
   const resetPrices = () =>
     setForm({
       ...f,
-      prices: { ...f.prices, ...Object.fromEntries(AUCTION_ITEMS.map((i) => [i.key, { min: '0', avg: '0' }])) },
-      customItems: f.customItems.map((c) => ({ ...c, min: '0', avg: '0' })),
+      prices: { ...f.prices, ...Object.fromEntries(AUCTION_ITEMS.map((i) => [i.key, { min: '', avg: '' }])) },
+      customItems: f.customItems.map((c) => ({ ...c, min: '', avg: '' })),
     })
   const removeCustom = (id) =>
     setForm({ ...f, customItems: f.customItems.filter((c) => c.id !== id) })
