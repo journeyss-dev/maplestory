@@ -4,7 +4,7 @@
 import { searchRange, roundDecimal } from './calc.js'
 
 export const AUCTION_API_READY = false
-export const NOT_READY_MESSAGE = '메이플 옥션 API 기능이 추가되면 구현될 기능입니다.'
+export const NOT_READY_MESSAGE = '메이플 옥션 API가 추가되면 제공할 기능입니다.'
 
 /**
  * 검색 요청 목록 만들기.

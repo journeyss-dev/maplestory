@@ -367,7 +367,7 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
 .picker-menu button:hover { background: var(--surface-2); }
 .picker-menu button.on { color: var(--accent); font-weight: 700; }
 
-/* "메소마켓으로 환전했을 때" 제목 줄 (오른쪽에 메포 시세) */
+/* "메소마켓 환전" 제목 줄 (오른쪽에 메포 시세) */
 .sub-title { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); align-items: center; }
 .sub-title h3 { margin: 0; }
 

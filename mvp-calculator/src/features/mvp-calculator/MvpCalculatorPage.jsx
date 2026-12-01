@@ -174,13 +174,17 @@ function ItemPicker({ rows, value, onChange }) {
   )
 }
 
-// "메소마켓으로 환전했을 때" 제목 줄: 같은 줄 오른쪽에 계산에 쓴 메포 시세를 보여 준다 (입력은 1. 재화 설정에서)
-function MarketTitle({ marketRate }) {
+// "메소마켓 환전" 제목 줄: 같은 줄 오른쪽에 "메포 시세 N 기준 N억 메소"를 보여 준다 (입력은 1. 재화 설정에서)
+// meso: 그 시세로 바꾼 메소(억, 크레딧 판매 메소 포함). 계산할 수 없으면 null
+function MarketTitle({ marketRate, meso }) {
   const rate = num(marketRate)
   return (
     <div className="title-row sub-title">
-      <h3>메소마켓으로 환전했을 때</h3>
-      <span className="title-meta">메포 시세 <strong>{rate > 0 ? fmt(rate) : '미설정'}</strong></span>
+      <h3>메소마켓 환전 <span className="muted">(+크레딧)</span></h3>
+      <span className="title-meta">
+        메포 시세 <strong>{rate > 0 ? fmt(rate) : '미설정'}</strong>
+        {meso != null && <> 기준 <strong>{fmtEok(meso, 2)}억</strong> 메소</>}
+      </span>
     </div>
   )
 }
@@ -190,7 +194,7 @@ function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market,
   return (
     <Modal title="최종 결과" onClose={onClose} headerExtra={<ItemPicker rows={rows} value={selected} onChange={onSelect} />}>
       <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
-      <MarketTitle marketRate={marketRate} />
+      <MarketTitle marketRate={marketRate} meso={market?.meso ?? null} />
       <MarketResult market={market} spent={spent} emptyMsg={marketMsg} />
     </Modal>
   )
@@ -298,7 +302,7 @@ export default function MvpCalculatorPage() {
   const { headerSlot } = useOutletContext() ?? {}
   const [modalOpen, setModalOpen] = useState(false)
   const [tourOpen, setTourOpen] = useState(false) // 사용법 안내 표시 여부
-  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'page' | 'card' | 'convert' | 'total' | 'profit'
+  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'page' | 'card' | 'convert' | 'total' | 'profit' | 'final'
   const [toast, setToast] = useState(null) // { id, msg }
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -449,6 +453,12 @@ export default function MvpCalculatorPage() {
           <p>캐시를 충전하는 데 쓴 현금과, 그 캐시(와 크레딧)로 산 아이템을 경매장에 팔아 현금화한 금액을 비교해 이득인지 손해인지 보여 줍니다.</p>
           <p>입력값은 이 브라우저에 자동 저장됩니다.</p>
           <p>메소 단위는 모두 “억”입니다.</p>
+        </Modal>
+      )}
+      {help === 'final' && (
+        <Modal title="최종 결과 안내" onClose={() => setHelp(null)}>
+          <p>아래 금액은 모두 <strong>크레딧 판매 가격을 포함한 계산</strong>입니다. <span className="ref">3. 메이플 크레딧 효율</span>의 구매 계획으로 보유 크레딧을 팔아 얻는 메소가 현금화 금액과 손익에 더해져 있습니다.</p>
+          <p className="muted small">기준 품목 결과와 메소마켓 환전 결과 모두 같습니다. 보유 크레딧이 없으면 크레딧 판매 메소는 0으로 계산됩니다.</p>
         </Modal>
       )}
       {help === 'profit' && (
@@ -713,12 +723,12 @@ export default function MvpCalculatorPage() {
       {/* 5. 최종 결과 */}
       <section className="card result" data-tour="final">
         <div className="title-row sect-title">
-          <h2>5. 최종 결과</h2>
+          <h2>5. 최종 결과 <HelpButton label="최종 결과 설명 보기" onClick={() => setHelp('final')} /></h2>
           <ItemPicker rows={rows} value={f.selected} onChange={set('selected')} />
         </div>
         <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
 
-        <MarketTitle marketRate={f.marketRate} />
+        <MarketTitle marketRate={f.marketRate} meso={market?.meso ?? null} />
         <MarketResult market={market} spent={spent} emptyMsg={marketMsg} />
       </section>
     </>
