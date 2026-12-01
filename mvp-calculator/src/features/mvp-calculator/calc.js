@@ -205,6 +205,31 @@ export function recommendedPriceInput(cashPrice, desiredPerMeso) {
   return rounded > 0 ? String(rounded) : null
 }
 
+/**
+ * "권장 판매가로 설정": 현재 최저가(min)를 각 품목의 권장 판매가로 채운 새 prices와 customItems를 돌려준다.
+ * - cashItems: 시세 표의 기본 품목 [{ key, cashPrice }] — 캐시 가격으로 계산
+ * - creditItems: 크레딧 표 품목 [{ key, creditPrice, shared }] — 크레딧 가격으로 계산.
+ *   shared 품목(로얄스타일·원더베리 낱개)은 시세 표 쪽에서 같은 key로 이미 채우므로 건너뛴다.
+ * - customItems: 수동 추가 품목 [{ cashPrice, ... }] — 캐시 가격으로 계산
+ * 권장 판매가를 계산할 수 없는 품목은 그대로 두고, 평균가(avg) 등 다른 값은 건드리지 않는다. 입력은 바꾸지 않는다.
+ */
+export function applyRecommendedMins({ prices, customItems }, desiredPerMeso, cashItems, creditItems) {
+  const nextPrices = { ...prices }
+  const setMin = (key, price) => {
+    const value = recommendedPriceInput(price, desiredPerMeso)
+    if (value != null) nextPrices[key] = { ...nextPrices[key], min: value }
+  }
+  for (const item of cashItems) setMin(item.key, item.cashPrice)
+  for (const item of creditItems) {
+    if (!item.shared) setMin(item.key, item.creditPrice)
+  }
+  const nextCustom = customItems.map((c) => {
+    const value = recommendedPriceInput(c.cashPrice, desiredPerMeso)
+    return value == null ? c : { ...c, min: value }
+  })
+  return { prices: nextPrices, customItems: nextCustom }
+}
+
 export const SEARCH_MIN_MARGIN = 2000 // 검색 최소가격 계산 시 메소 시세에 더하는 값
 
 /**

@@ -7,7 +7,7 @@ import Modal from '../../components/Modal.jsx'
 import Tour from '../../components/Tour.jsx'
 import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, recommendedPriceInput, perceivedPrice,
+  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
@@ -244,19 +244,11 @@ export default function MvpCalculatorPage() {
     setForm({ ...f, customItems: f.customItems.map((c) => (c.id === id ? { ...c, [field]: v } : c)) })
   const addCustom = () =>
     setForm({ ...f, customItems: [...f.customItems, { id: `c${Date.now()}`, name: '', cashPrice: '', min: '', avg: '' }] })
-  // "권장 판매가로 설정": 시세 설정표의 현재 최저가를 각 품목의 권장 판매가(표에 보이는 값)로 채운다 (기본 품목 + 수동 추가 품목).
-  // 희망 체감 구매가가 없으면 계산할 수 없으므로 안내만 하고, 권장 판매가를 계산할 수 없는 품목은 그대로 둔다.
+  // "권장 판매가로 설정": 시세 표(기본 품목·수동 추가 품목)와 크레딧 표(크레딧 전용 품목)의 현재 최저가를
+  // 각 품목의 권장 판매가(표에 보이는 값)로 채운다. 희망 체감 구매가가 없으면 계산할 수 없으므로 안내만 한다.
   const applyRecommendedPrices = () => {
     if (!(num(f.desiredPerMeso) > 0)) { flash('희망 체감 구매가를 입력하세요.'); return }
-    const prices = { ...f.prices }
-    for (const item of AUCTION_ITEMS) {
-      const value = recommendedPriceInput(item.cashPrice, f.desiredPerMeso)
-      if (value != null) prices[item.key] = { ...prices[item.key], min: value }
-    }
-    const customItems = f.customItems.map((c) => {
-      const value = recommendedPriceInput(c.cashPrice, f.desiredPerMeso)
-      return value == null ? c : { ...c, min: value }
-    })
+    const { prices, customItems } = applyRecommendedMins(f, f.desiredPerMeso, AUCTION_ITEMS, CREDIT_ITEMS)
     setForm({ ...f, prices, customItems })
   }
   const removeCustom = (id) =>

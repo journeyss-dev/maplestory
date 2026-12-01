@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -210,4 +210,26 @@ test('권장 판매가로 설정: 표에 보이는 권장 판매가와 같은 �
   assert.equal(recommendedPriceInput(5400, ''), null) // 희망 체감 구매가 미입력
   assert.equal(recommendedPriceInput('', 2000), null) // 캐시 가격 미입력
   assert.equal(recommendedPriceInput(1, 2000), null) // 0.0005는 반올림하면 0이라 설정하지 않는다
+})
+
+test('권장 판매가로 설정: 시세 표 품목과 크레딧 전용 품목, 수동 품목의 최저가를 채운다', () => {
+  const cashItems = [{ key: 'wonder-1', cashPrice: 5400 }, { key: 'royal-1', cashPrice: 2200 }]
+  const creditItems = [
+    { key: 'royal-1', creditPrice: 2200, shared: true }, // 시세 표 쪽에서 채우므로 건너뛴다
+    { key: 'sol-erda', creditPrice: 9900 },
+    { key: 'prime-cube', creditPrice: 10000 },
+  ]
+  const prices = {
+    'wonder-1': { min: '9', avg: '3' }, 'royal-1': { min: '', avg: '' },
+    'sol-erda': { min: '8', avg: '' }, 'prime-cube': { min: '', avg: '' },
+  }
+  const customItems = [{ id: 'c1', name: 'a', cashPrice: '1000', min: '7', avg: '' }, { id: 'c2', name: 'b', cashPrice: '', min: '3', avg: '' }]
+  const r = applyRecommendedMins({ prices, customItems }, 2000, cashItems, creditItems)
+  assert.deepEqual(r.prices['wonder-1'], { min: '2.7', avg: '3' }) // 평균가는 그대로
+  assert.equal(r.prices['royal-1'].min, '1.1')
+  assert.equal(r.prices['sol-erda'].min, '4.95') // 크레딧 가격 9,900 ÷ 2,000
+  assert.equal(r.prices['prime-cube'].min, '5')
+  assert.equal(r.customItems[0].min, '0.5')
+  assert.equal(r.customItems[1].min, '3') // 캐시 가격이 없어 계산할 수 없으면 그대로
+  assert.equal(prices['sol-erda'].min, '8') // 입력 객체는 바꾸지 않는다
 })
