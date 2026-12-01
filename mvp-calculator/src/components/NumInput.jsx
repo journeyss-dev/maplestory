@@ -82,8 +82,12 @@ export default function NumInput({ value, onChange, step, warn, max, suffix, cla
       />
       {step && (
         <>
-          <button type="button" className="step" aria-label="감소" onClick={() => bump(-1)}>−</button>
-          <button type="button" className="step" aria-label="증가" onClick={() => bump(1)}>+</button>
+          <button type="button" className="step" aria-label="감소" onClick={() => bump(-1)}>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
+          </button>
+          <button type="button" className="step" aria-label="증가" onClick={() => bump(1)}>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
+          </button>
         </>
       )}
       {suffix && <em>{suffix}</em>}

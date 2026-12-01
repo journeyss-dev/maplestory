@@ -130,7 +130,7 @@ small, .small { font-size: 0.8rem; }
 .numinput { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .numinput em { font-style: normal; color: var(--muted); white-space: nowrap; font-size: 0.8rem; margin-left: 2px; }
 .numinput .step {
-  flex: none; width: 30px; height: 34px; padding: 0; font: inherit; line-height: 1; cursor: pointer;
+  flex: none; width: 30px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font: inherit; line-height: 1; cursor: pointer;
   color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
 }
 input.bad { color: var(--loss); border-color: var(--loss); background: color-mix(in srgb, var(--loss) 12%, var(--surface-2)); }
@@ -184,7 +184,7 @@ td input.name-input { min-width: 110px; }
 td.act { width: 1%; }
 tr.best { background: var(--best); }
 .badge {
-  margin-left: 6px; font-size: 0.68rem; padding: 1px 6px; border-radius: 6px;
+  display: inline-block; margin-left: 6px; font-size: 0.8rem; line-height: 1.5; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
   background: var(--accent); color: var(--accent-text); vertical-align: middle;
 }
 
@@ -340,6 +340,7 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
 .tour-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .tour-card p { margin: 0 0 10px; font-size: 0.88rem; line-height: 1.5; }
 .tour-actions { display: flex; justify-content: space-between; gap: 8px; }
+.tour-actions .btn:only-child { margin-left: auto; } /* 1단계는 "다음"만 오른쪽에 */
 .tour-actions .btn { margin-top: 0; min-width: 72px; }
 @media (prefers-reduced-motion: reduce) {
   .tour, .tour-card, .tour-spot { animation-duration: 0.01s; transition-duration: 0.01s; }

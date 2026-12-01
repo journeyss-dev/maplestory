@@ -14,7 +14,7 @@ const initialSpot = () => ({
 /**
  * 단계별 사용법 안내. 대상 요소를 주황 테두리로 비추고 나머지는 어둡게 한 뒤, 아래 카드에 설명을 보여준다.
  * 단계가 바뀌면 강조 상자가 부드럽게 옮겨 가고 화면이 대상으로 스크롤된다.
- * 사용자는 "그만보기"(언제든), Esc, 이전/다음 버튼과 ←/→ 키로 조작한다. 안내 중에는 아래 화면 조작과 스크롤을 막는다.
+ * 사용자는 "그만보기"(언제든), Esc, 이전(1단계에서는 숨김)/다음 버튼과 ←/→ 키로 조작한다. 안내 중에는 아래 화면 조작과 스크롤을 막는다.
  *
  * steps: [{ target?, title, body, fixed? }]
  *   target: 비출 요소의 CSS 선택자 (없으면 화면 전체를 어둡게 하고 카드만 보여준다)
@@ -107,7 +107,7 @@ export default function Tour({ steps, onClose }) {
         <h3>{step.title}</h3>
         <p>{step.body}</p>
         <div className="tour-actions">
-          <button type="button" className="btn secondary" disabled={index === 0} onClick={() => actions.current.go(-1)}>이전</button>
+          {index > 0 && <button type="button" className="btn secondary" onClick={() => actions.current.go(-1)}>이전</button>}
           <button type="button" className="btn" autoFocus onClick={() => (isLast ? actions.current.close() : actions.current.go(1))}>
             {isLast ? '끝내기' : '다음'}
           </button>

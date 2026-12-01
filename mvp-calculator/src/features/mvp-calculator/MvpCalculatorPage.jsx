@@ -404,6 +404,7 @@ export default function MvpCalculatorPage() {
       {help === 'card' && (
         <Modal title="충전 캐시는 이렇게 계산돼요" onClose={() => setHelp(null)}>
           <p className="muted small">월 {pct(CARD_BONUS_RATE)}% (최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 {pct(CARD_EXTRA_RATE)}%</p>
+          <p>메이플스토리 현대카드 Plus를 사용하는 기준으로 계산합니다. 메이플스토리 현대카드 Plus를 사용하고 있지 않다면, 아래 "합계"에서 총 보유 캐시와 실제 사용 현금을 직접 수정해 주세요.</p>
           <CardBreakdown card={card} />
         </Modal>
       )}
