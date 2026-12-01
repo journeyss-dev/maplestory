@@ -1,8 +1,9 @@
 // MVP 계산기 순수 계산 로직 (React 비의존). 금액 단위: 원 / 캐시 / 크레딧, 메소는 "억" 단위.
 
-export const CARD_BONUS_RATE = 0.07 // 카드결제 추가 충전율 (CARD_TIER_LIMIT까지)
-export const CARD_TIER_LIMIT = 720000 // 이 금액까지는 7%, 초과분은 아래 비율로 충전(원)
-export const CARD_EXTRA_RATE = 0.012 // CARD_TIER_LIMIT 초과분의 추가 충전율
+export const CARD_BONUS_RATE = 0.07 // 카드결제 7% 추가 충전율 (월 한도 CARD_TIER_BONUS_MAX까지)
+export const CARD_TIER_LIMIT = 720000 // 7% 구간의 결제금액 상한(원). 실제로는 아래 월 한도가 먼저 걸린다
+export const CARD_TIER_BONUS_MAX = 50000 // 7% 추가 충전(적립)의 월 한도(넥슨캐시)
+export const CARD_EXTRA_RATE = 0.012 // 7% 구간을 넘은 결제분의 추가 충전율
 export const GIFT_CASH_MAX = 600000 // 상품권으로 구매할 수 있는 최대 캐시
 export const MESO_SELL_FEE = 0.03 // 경매장 판매 수수료
 export const GIFT_DISCOUNT_DEFAULT = 6 // 상품권 기본 할인율(%)
@@ -13,19 +14,28 @@ export const num = (v) => {
 }
 
 /**
- * 카드결제: 결제금액 → 실제 충전 캐시.
- * 720,000원까지는 7% 추가 충전, 초과한 금액에는 1.2% 추가 충전을 적용한다.
- * (예: 800,000원 → 720,000×1.07 + 80,000×1.012 = 851,360)
+ * 카드결제(메이플스토리 현대카드 Plus, 월 기준): 결제금액 → 실제 충전 캐시.
+ * - 7% 추가 충전은 월 최대 50,000캐시까지만 적용된다. 즉 결제금액 50,000 ÷ 7% ≈ 714,286원까지가 7% 구간이다.
+ * - 그 구간을 넘은 결제분 전체에는 1.2% 추가 충전을 적용한다.
+ * 예) 700,000원 → 749,000
+ *     720,000원 → 720,000 + 50,000 + (720,000 − 714,286)원 × 1.2% ≈ 770,069
+ *     800,000원 → 800,000 + 50,000 + (800,000 − 714,286)원 × 1.2% ≈ 851,029
  */
 export function cardCharge(pay) {
   const paid = Math.max(0, Math.floor(num(pay)))
-  const base = Math.min(paid, CARD_TIER_LIMIT)
-  const over = paid - base
+  // 7% 구간의 결제금액: 월 한도(50,000캐시)에 도달하는 금액과 구간 상한 중 작은 쪽
+  const tierPay = Math.min(paid, CARD_TIER_LIMIT, CARD_TIER_BONUS_MAX / CARD_BONUS_RATE)
+  const over = paid - tierPay // 1.2%가 적용되는 결제분
+  const tierBonus = tierPay * CARD_BONUS_RATE
+  const overBonus = over * CARD_EXTRA_RATE
   return {
     paid,
-    base, // 7% 적용 금액
-    over, // 1.2% 적용 금액 (초과분)
-    cash: Math.round(base * (1 + CARD_BONUS_RATE) + over * (1 + CARD_EXTRA_RATE)),
+    base: Math.round(tierPay), // 7% 적용 결제분 (표시용)
+    over: Math.round(over), // 1.2% 적용 결제분 (표시용)
+    tierBonus: Math.round(tierBonus),
+    overBonus: Math.round(overBonus),
+    capped: over > 0, // 7% 추가 충전이 월 한도에 걸렸는지
+    cash: Math.round(paid + tierBonus + overBonus),
   }
 }
 
@@ -34,9 +44,10 @@ export function clampGiftCash(cash) {
   return Math.min(GIFT_CASH_MAX, Math.max(0, Math.floor(num(cash))))
 }
 
-/** 상품권 구매: 구매 캐시 + 할인율(%, 0.1 단위) → 실제 사용 현금 */
+/** 상품권 구매: 구매 캐시 + 할인율(%, 0.1 단위, 0~100%로 제한) → 실제 사용 현금 */
 export function giftCardCost(cash, discountPercent) {
-  const tenths = Math.round(num(discountPercent) * 10) // 부동소수점 오차 방지: 0.1% = 1
+  // 부동소수점 오차 방지를 위해 0.1% = 1 단위의 정수로 계산하고, 100% 초과·음수는 범위 안으로 맞춘다
+  const tenths = Math.min(1000, Math.max(0, Math.round(num(discountPercent) * 10)))
   return Math.round((Math.max(0, num(cash)) * (1000 - tenths)) / 1000)
 }
 
@@ -133,6 +144,34 @@ export function evaluateCashItem(item, unit, ctx) {
   }
 }
 
+/**
+ * 최종 결과로 보여줄 품목을 고른다. 선택한 품목을 다른 품목으로 몰래 바꾸지 않는다.
+ * rows: [{ item: { key, unit }, ev: { count, bucketCash }, ready }]
+ * selected: 'best'(현금화 금액이 가장 큰 품목) 또는 품목 key
+ * bucketRate: 메소 시세. 0이면 어느 품목도 계산할 수 없다.
+ * 반환: { best, chosen, emptyReason }
+ *  - best: 계산 가능하고 1개 이상 살 수 있는 품목 중 현금화 금액이 가장 큰 행
+ *  - chosen: 화면에 보여줄 행 (보여줄 수 없으면 null)
+ *  - emptyReason: chosen이 null인 이유
+ *      'unit'  계산 기준 시세가 0 / 'setup' 캐시 가격·메소 시세가 0 / 'cash' 보유 캐시로 살 수 있는 품목이 없음
+ */
+export function pickResult(rows, selected, bucketRate) {
+  const best = rows
+    .filter((x) => x.ready && x.ev.count > 0)
+    .reduce((top, x) => (!top || x.ev.bucketCash > top.ev.bucketCash ? x : top), null)
+
+  // 선택한 품목이 있으면 그 품목만 보여준다. 계산할 수 없으면 다른 품목으로 대신하지 않고 이유를 알린다.
+  const target = selected === 'best' ? null : rows.find((x) => x.item.key === selected)
+  if (target) {
+    if (target.ready) return { best, chosen: target, emptyReason: null }
+    return { best, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
+  }
+
+  if (best) return { best, chosen: best, emptyReason: null }
+  if (rows.some((x) => x.ready)) return { best, chosen: null, emptyReason: 'cash' }
+  return { best, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
+}
+
 export const SEARCH_MIN_MARGIN = 2000 // 검색 최소가격 계산 시 메소 시세에 더하는 값
 
 /**
@@ -145,6 +184,17 @@ export function searchRange(cashPrice, bucketRate) {
   const rate = num(bucketRate)
   if (!(price > 0) || !(rate > 0)) return null
   return { min: price / (rate + SEARCH_MIN_MARGIN), max: price / rate }
+}
+
+/**
+ * 입력한 시세(억)가 시세 검색 기준 범위(searchRange)를 벗어났는지 판단한다.
+ * 입력이 비었거나 0이거나, 범위를 정할 수 없으면(캐시 가격·메소 시세 미설정) 판단하지 않고 false.
+ * 범위의 경계값은 범위 안으로 본다.
+ */
+export function outsideSearchRange(value, range) {
+  const v = num(value)
+  if (!range || !(v > 0)) return false
+  return v < range.min || v > range.max
 }
 
 /**

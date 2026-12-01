@@ -27,10 +27,10 @@ const toNumber = (raw) => {
 /**
  * 1,000 단위 콤마가 자동으로 찍히는 숫자 입력칸. value/onChange는 콤마 없는 원본 문자열을 주고받는다.
  * step: 지정하면 −/+ 버튼과 ↑↓ 키로 해당 단위만큼 증감한다.
- * warnAbove: 이 값을 넘으면 빨간색으로 표시한다.
+ * warn: 경고 문구. 비어 있지 않으면 입력칸을 빨간색으로 표시하고 이 문구를 툴팁으로 보여준다.
  * max: 입력할 수 있는 최댓값. 넘는 값을 입력하면 max로 맞춘다.
  */
-export default function NumInput({ value, onChange, step, warnAbove, max, suffix, className = '', ...rest }) {
+export default function NumInput({ value, onChange, step, warn, max, suffix, className = '', ...rest }) {
   const ref = useRef(null)
   const caret = useRef(null) // 입력 직후 커서 앞에 있던 "숫자 개수"
 
@@ -64,7 +64,6 @@ export default function NumInput({ value, onChange, step, warnAbove, max, suffix
     onChange(String(next))
   }
 
-  const bad = warnAbove != null && toNumber(value) > warnAbove
 
   return (
     <span className={`numinput ${className}`}>
@@ -73,8 +72,8 @@ export default function NumInput({ value, onChange, step, warnAbove, max, suffix
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        className={bad ? 'bad' : ''}
-        title={bad ? `${warnAbove.toLocaleString('ko-KR')}을(를) 넘는 값입니다. 단위(억)를 확인하세요.` : undefined}
+        className={warn ? 'bad' : ''}
+        title={warn || undefined}
         value={display}
         onChange={handleChange}
         onKeyDown={step ? (e) => {

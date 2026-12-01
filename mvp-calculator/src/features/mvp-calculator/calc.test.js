@@ -1,19 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
 })
 
-test('카드결제: 72만원까지 7%, 초과분은 1.2%', () => {
-  assert.equal(cardCharge(720000).cash, 770400)
-  const r = cardCharge(800000) // 720,000×1.07 + 80,000×1.012
+test('카드결제: 7% 추가 충전은 월 5만 캐시까지, 한도에 닿은 이후 결제분은 1.2%', () => {
+  assert.equal(cardCharge(700000).cash, 749000) // 49,000 < 한도
+  const at = cardCharge(720000) // 720,000 + 50,000 + (720,000 − 714,286) × 1.2% = 770,068.6
+  assert.equal(at.base, 714286)
+  assert.equal(at.over, 5714)
+  assert.equal(at.tierBonus, 50000)
+  assert.equal(at.overBonus, 69)
+  assert.equal(at.capped, true)
+  assert.equal(at.cash, 770069)
+  const r = cardCharge(800000) // 800,000 + 50,000 + 85,714 × 1.2% = 851,028.6
   assert.equal(r.paid, 800000)
-  assert.equal(r.base, 720000)
-  assert.equal(r.over, 80000)
-  assert.equal(r.cash, 851360)
+  assert.equal(r.cash, 851029)
   assert.equal(cardCharge(0).cash, 0)
+  assert.equal(cardCharge(714285).capped, false) // 714,285 × 7% = 49,999.95
+  assert.equal(cardCharge(714286).capped, true)
+  assert.equal(cardCharge(714286).cash, 764286)
 })
 
 test('상품권 구매 캐시는 최대 600,000으로 제한', () => {
@@ -105,4 +113,70 @@ test('억 단위 표시: 소수점 셋째 자리에서 반올림 (둘째 자리�
   assert.equal(roundDecimal(1.005, 2), 1.01)
   assert.equal(roundDecimal(-1.255, 2), -1.26)
   assert.equal(roundDecimal(0, 2), 0)
+})
+
+test('상품권 할인율은 0~100%로 제한 (100% 초과여도 실제 사용 현금이 음수가 되지 않는다)', () => {
+  assert.equal(giftCardCost(100000, 100), 0)
+  assert.equal(giftCardCost(100000, 150), 0)
+  assert.equal(giftCardCost(100000, -5), 100000)
+})
+
+// 결과 품목 선택 테스트용 행: bucketCash가 클수록 좋은 품목
+const row = (key, { unit = 1, count = 1, bucketCash = 100, ready = true } = {}) => ({
+  item: { key, unit },
+  ev: { count, bucketCash },
+  ready,
+})
+
+test('결과 품목: 자동(best)은 현금화 금액이 가장 큰 품목', () => {
+  const rows = [row('a', { bucketCash: 100 }), row('b', { bucketCash: 300 }), row('c', { bucketCash: 200 })]
+  const r = pickResult(rows, 'best', 1350)
+  assert.equal(r.chosen.item.key, 'b')
+  assert.equal(r.emptyReason, null)
+})
+
+test('결과 품목: 선택한 품목이 계산 불가면 다른 품목으로 바꾸지 않고 이유를 돌려준다', () => {
+  const rows = [row('a'), row('b', { unit: 0, ready: false }), row('c', { unit: 2, ready: false })]
+  const noUnit = pickResult(rows, 'b', 1350)
+  assert.equal(noUnit.chosen, null)
+  assert.equal(noUnit.emptyReason, 'unit') // 계산 기준 시세 없음
+  assert.equal(noUnit.best.item.key, 'a') // 최고 품목 자체는 따로 알려 준다
+  assert.equal(pickResult(rows, 'c', 1350).emptyReason, 'setup') // 시세는 있고 캐시 가격·메소 시세가 없음
+})
+
+test('결과 품목: 선택한 품목이 사라졌으면(삭제 등) 자동 선택으로 대신한다', () => {
+  const r = pickResult([row('a', { bucketCash: 5 })], 'deleted-key', 1350)
+  assert.equal(r.chosen.item.key, 'a')
+})
+
+test('결과 품목: 계산은 되지만 살 수 있는 품목이 없으면 시세 문구가 아니라 cash 이유', () => {
+  const rows = [row('a', { count: 0, bucketCash: 0 }), row('b', { count: 0, bucketCash: 0 })]
+  const r = pickResult(rows, 'best', 1350)
+  assert.equal(r.chosen, null)
+  assert.equal(r.emptyReason, 'cash')
+  // 선택한 품목이 계산 가능하면 0개 구매여도 그 품목을 그대로 보여준다
+  assert.equal(pickResult(rows, 'a', 1350).chosen.item.key, 'a')
+})
+
+test('결과 품목: 모두 계산 불가일 때 이유는 메소 시세 유무로 나뉜다', () => {
+  const rows = [row('a', { unit: 0, ready: false })]
+  assert.equal(pickResult(rows, 'best', 1350).emptyReason, 'unit')
+  assert.equal(pickResult(rows, 'best', 0).emptyReason, 'setup')
+})
+
+test('시세 검색 기준 범위: 범위 밖의 값만 경고 대상 (경계값은 범위 안)', () => {
+  const range = searchRange(5400, 1350) // 5400 ÷ 3350 ≈ 1.612 ~ 5400 ÷ 1350 = 4 (억)
+  assert.equal(outsideSearchRange('2.3', range), false)
+  assert.equal(outsideSearchRange('1.5', range), true) // 최소보다 작음
+  assert.equal(outsideSearchRange('4', range), false) // 최대 경계
+  assert.equal(outsideSearchRange('4.01', range), true) // 최대보다 큼
+  assert.equal(outsideSearchRange('500', range), true) // 예전 500억 기준이 아니라 범위로 판단
+})
+
+test('시세 검색 기준 범위: 입력이 없거나 범위를 정할 수 없으면 경고하지 않는다', () => {
+  const range = searchRange(5400, 1350)
+  assert.equal(outsideSearchRange('', range), false)
+  assert.equal(outsideSearchRange('0', range), false)
+  assert.equal(outsideSearchRange('999', null), false) // 메소 시세 또는 가격 미설정
+  assert.equal(outsideSearchRange('999', searchRange(5400, 0)), false)
 })
