@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -184,4 +184,30 @@ test('시세 검색 기준 범위: 입력이 없거나 범위를 정할 수 없�
   assert.equal(outsideSearchRange('0', range), false)
   assert.equal(outsideSearchRange('999', null), false) // 메소 시세 또는 가격 미설정
   assert.equal(outsideSearchRange('999', searchRange(5400, 0)), false)
+})
+
+test('권장 판매가: 캐시 가격 ÷ 희망 체감 구매가 (억)', () => {
+  assert.equal(recommendedPrice(5400, 2000), 2.7) // 원더베리 낱개: 1억을 2,000캐시에 산 것과 같으려면 2.7억에 판매
+  assert.equal(recommendedPrice('54000', '2,000'), 27)
+  assert.equal(recommendedPrice(5400, ''), null) // 희망 체감 구매가 미입력
+  assert.equal(recommendedPrice(5400, 0), null)
+  assert.equal(recommendedPrice('', 2000), null) // 캐시 가격 미입력
+})
+
+test('체감 구매가: 캐시 가격 ÷ 현재 최저가 (캐시/억)', () => {
+  // 5400 ÷ 2.7은 부동소수점 때문에 정확히 2000이 아니므로 오차를 허용해 비교한다 (화면에는 반올림해 표시)
+  assert.ok(Math.abs(perceivedPrice(5400, 2.7) - 2000) < 1e-6)
+  assert.ok(Math.abs(perceivedPrice('54,000', '27') - 2000) < 1e-6)
+  assert.equal(perceivedPrice(5400, ''), null) // 최저가 미입력
+  assert.equal(perceivedPrice(5400, 0), null)
+  assert.equal(perceivedPrice('', 2.7), null) // 캐시 가격 미입력
+})
+
+test('권장 판매가로 설정: 표에 보이는 권장 판매가와 같은 값(둘째 자리 반올림)을 입력칸 문자열로', () => {
+  assert.equal(recommendedPriceInput(5400, 2000), '2.7')
+  assert.equal(recommendedPriceInput(99000, 2000), '49.5')
+  assert.equal(recommendedPriceInput(5400, 2300), '2.35') // 5400 ÷ 2300 = 2.3478…
+  assert.equal(recommendedPriceInput(5400, ''), null) // 희망 체감 구매가 미입력
+  assert.equal(recommendedPriceInput('', 2000), null) // 캐시 가격 미입력
+  assert.equal(recommendedPriceInput(1, 2000), null) // 0.0005는 반올림하면 0이라 설정하지 않는다
 })

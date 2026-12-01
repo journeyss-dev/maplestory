@@ -72,7 +72,7 @@ small, .small { font-size: 0.8rem; }
 }
 .modal {
   width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: 16px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface); border: 2px solid var(--accent); border-radius: 14px;
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .modal-head h2 { margin: 0; }
@@ -120,7 +120,6 @@ small, .small { font-size: 0.8rem; }
 .tool-card:hover { border-color: var(--accent); }
 
 /* 폼 */
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .row2.narrow { max-width: 520px; }
 .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; min-width: 0; }
@@ -166,9 +165,6 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .basis-pick { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .basis-pick .seg button { flex: none; min-width: 64px; }
 
-.summary { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
-.summary-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 520px; }
-.summary p { margin: 0; }
 .linklike { font: inherit; padding: 0; cursor: pointer; color: var(--accent); background: none; border: 0; text-decoration: underline; }
 /* 숫자 입력칸은 모두 우측 정렬 (고정값 텍스트와 통일). 이름 입력칸만 좌측 */
 .numinput input { text-align: right; }
@@ -201,7 +197,6 @@ tr.best { background: var(--best); }
   body { font-size: 14px; }
   .content { padding: 10px 10px 40px; }
   .card { padding: 12px; }
-  .grid2 { grid-template-columns: 1fr; gap: 14px; }
 
   .menu-btn { display: inline-grid; }
   .topbar { gap: 8px; padding: 6px 10px; }
@@ -247,4 +242,95 @@ tr.best { background: var(--best); }
   .rtable td.act { width: auto; justify-content: flex-end; }
   .rtable td.act:empty { display: none; }
   .stats { grid-template-columns: 1fr 1fr; }
+}
+
+/* 입력 묶음 라벨 줄 + 설명(?) 버튼 */
+.field-label-row { display: flex; align-items: center; gap: 6px; }
+.help-btn {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; margin-left: 6px;
+  font: inherit; font-size: 0.75rem; font-weight: 700; line-height: 1; cursor: pointer; flex: none;
+  color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%;
+}
+.field-label-row .help-btn { margin-left: 0; }
+.help-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+/* 캐시 충전 박스 안의 구역 나누기: 좁으면 1열, 넓으면(900px 이상) 2×2 */
+.subgrid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 900px) { .subgrid { grid-template-columns: 1fr 1fr; } }
+.subbox { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.subbox h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 8px; }
+.subbox h3 small { font-weight: 400; }
+.subbox .line { margin: 6px 0 0; display: flex; align-items: center; gap: 4px; }
+.subbox.total { border-color: var(--accent); }
+.subbox p.small { margin: 4px 0 0; }
+
+/* 설명 모달 안의 계산 단계 목록 */
+.breakdown { list-style: none; margin: 0 0 10px; padding: 0; }
+.breakdown li {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.breakdown li > span { color: var(--muted); font-size: 0.85rem; }
+.breakdown li.sum { border-bottom: 0; }
+.breakdown li.sum strong { color: var(--accent); }
+
+/* 라벨과 입력칸을 한 줄에 나란히 두는 입력. 입력칸은 숫자가 들어갈 만큼만 작게 (공간이 모자라면 아래로 내려간다) */
+.field-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 0; }
+.field-row .field-label-row { flex: 0 0 auto; }
+.field-row .field-label { font-size: 0.9rem; color: var(--text); white-space: nowrap; }
+.field-row .numinput { flex: 0 1 auto; gap: 3px; }
+.field-row .numinput input { width: 6.5em; min-width: 0; height: 30px; padding: 2px 8px; font-size: 0.92rem; }
+.field-row .numinput .step { width: 26px; height: 30px; }
+.field-row .field-hint { font-size: 0.75rem; }
+
+/* 여러 개의 한 줄 입력을 위아래로 쌓고, 줄 사이에 구분선을 둔다 */
+.field-rows { display: flex; flex-direction: column; }
+.field-rows > .field-row + .field-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+@media (min-width: 641px) {
+  /* 넓은 화면에서는 라벨 폭을 맞춰 입력칸의 왼쪽 선을 가지런히 한다 */
+  .field-rows > .field-row > .field-label-row { min-width: 9.5em; }
+}
+
+/* 제목 줄 오른쪽의 사용법 보기 버튼 */
+.page-title .title-row { align-items: center; }
+.guide-btn { margin-top: 0; height: 32px; padding: 0 12px; font-size: 0.85rem; }
+
+/* 사용법 안내(Tour): 대상은 주황 테두리로 비추고 나머지는 어둡게. 설명은 아래 카드에 */
+.tour { animation: fade-in 0.25s ease both; }
+.tour.closing { animation: fade-out 0.25s ease both; }
+body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아래 대상도 카드 위로 올려 보여줄 수 있게 여백을 늘린다 */
+.tour-block { position: fixed; inset: 0; z-index: 60; } /* 아래 화면 클릭을 막는다 */
+.tour-dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.62); transition: opacity 0.3s ease; }
+.tour-dim.off { opacity: 0; pointer-events: none; }
+.tour-spot {
+  position: absolute; z-index: 61; pointer-events: none; border: 2px solid var(--accent); border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62); /* 비춘 영역 밖을 어둡게 */
+  transition: top 0.45s ease, left 0.45s ease, width 0.45s ease, height 0.45s ease, opacity 0.3s ease;
+  animation: tour-pulse 1.8s ease-in-out infinite;
+}
+.tour-spot.fixed { position: fixed; }
+.tour-spot.off { opacity: 0; }
+@keyframes tour-pulse {
+  0%, 100% { border-color: var(--accent); }
+  50% { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+}
+.tour-card {
+  position: fixed; z-index: 62; left: 0; right: 0; bottom: 12px; margin: 0 auto;
+  width: min(460px, calc(100vw - 24px)); padding: 12px 14px 14px;
+  background: var(--surface); border: 2px solid var(--accent); border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); animation: tour-card-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes tour-card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.tour-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.tour-count { font-size: 0.78rem; color: var(--muted); }
+.tour-stop { font: inherit; font-size: 0.85rem; padding: 2px 8px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; }
+.tour-stop:hover { border-color: var(--accent); color: var(--accent); }
+.tour-progress { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-bottom: 8px; }
+.tour-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.tour-card h3 { margin: 0 0 4px; font-size: 1rem; }
+.tour-card p { margin: 0 0 10px; font-size: 0.88rem; line-height: 1.5; }
+.tour-actions { display: flex; justify-content: space-between; gap: 8px; }
+.tour-actions .btn { margin-top: 0; min-width: 72px; }
+@media (prefers-reduced-motion: reduce) {
+  .tour, .tour-card, .tour-spot { animation-duration: 0.01s; transition-duration: 0.01s; }
 }

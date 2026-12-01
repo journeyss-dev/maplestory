@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useOutletContext } from 'react-router-dom'
 import { usePersistentState } from '../../hooks/usePersistentState.js'
 import NumInput from '../../components/NumInput.jsx'
+import Modal from '../../components/Modal.jsx'
+import Tour from '../../components/Tour.jsx'
+import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange,
+  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, recommendedPriceInput, perceivedPrice,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
+import { MVP_TOUR_STEPS } from './tourSteps.js'
 import {
   AUCTION_API_READY, NOT_READY_MESSAGE, buildSearchRequests, fetchAuctionPrices, applyAuctionResults,
 } from './auction.js'
@@ -26,6 +30,7 @@ const DEFAULTS = {
   giftDiscount: String(GIFT_DISCOUNT_DEFAULT),
   basis: 'min', // 기본 가격 기준: 현재 최저가
   bucketRate: '1350', // 메소 시세: 1억 메소당 현금화 금액(원)
+  desiredPerMeso: '2000', // 희망 체감 구매가(캐시/억): 비어 있으면 권장 판매가를 계산하지 않는다
   marketRate: '2000', // 메소마켓 시세(1억 메소당 필요한 메포). 시세를 가져오지 못할 때의 기본값
   credit: '',
   prices: DEFAULT_PRICES,
@@ -35,17 +40,19 @@ const DEFAULTS = {
   spentManual: null, // 실제 사용 현금 직접 입력값 (null이면 자동 계산)
 }
 
-const STORAGE_KEY = 'mvp-calculator:v6'
+const STORAGE_KEY = 'mvp-calculator:v7'
 
-// 이전 버전(v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
+// 이전 버전(v6, v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
 //  - 시세 "0"(v3까지의 기본값) → 빈 값
 //  - 카드결제 "700000"(v4까지의 기본값) → 720000
 //  - 메소마켓 시세 빈 값(v5까지의 기본값) → 2000
+//  - 희망 체감 구매가 빈 값(v6까지의 기본값) → 2000
 function migrateFromPrevious() {
   try {
     if (localStorage.getItem(STORAGE_KEY) !== null) return null
     const old = JSON.parse(
-      localStorage.getItem('mvp-calculator:v5') ?? localStorage.getItem('mvp-calculator:v4') ?? localStorage.getItem('mvp-calculator:v3'),
+      localStorage.getItem('mvp-calculator:v6') ?? localStorage.getItem('mvp-calculator:v5')
+        ?? localStorage.getItem('mvp-calculator:v4') ?? localStorage.getItem('mvp-calculator:v3'),
     )
     if (!old || typeof old !== 'object') return null
     const clear = (v) => (v === '0' || v === 0 ? '' : v)
@@ -55,20 +62,28 @@ function migrateFromPrevious() {
     const customItems = (old.customItems ?? []).map((c) => ({ ...c, min: clear(c.min), avg: clear(c.avg) }))
     const cardPay = old.cardPay === '700000' ? DEFAULTS.cardPay : old.cardPay
     const marketRate = old.marketRate ? old.marketRate : DEFAULTS.marketRate
-    return { ...DEFAULTS, ...old, cardPay, marketRate, prices: { ...DEFAULTS.prices, ...prices }, customItems }
+    const desiredPerMeso = old.desiredPerMeso ? old.desiredPerMeso : DEFAULTS.desiredPerMeso
+    return { ...DEFAULTS, ...old, cardPay, marketRate, desiredPerMeso, prices: { ...DEFAULTS.prices, ...prices }, customItems }
   } catch {
     return null
   }
 }
 const INITIAL = migrateFromPrevious() ?? DEFAULTS
 
-function Field({ label, hint, ...input }) {
+// 입력칸 한 묶음: 라벨 + 숫자 입력 + (선택) 도움말 버튼 + 안내 문구. inline이면 라벨과 입력칸을 한 줄에 나란히 둔다(좁으면 자동으로 줄바꿈).
+// help에는 "?" 버튼 같은 요소를 넘긴다. 버튼이 <label> 안에 있으면 라벨이 입력칸 대신 버튼에 연결되므로
+// 라벨과 입력칸은 htmlFor/id로 이어 주고 버튼은 라벨 밖에 둔다.
+function Field({ label, hint, help, inline, ...input }) {
+  const id = useId()
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <NumInput {...input} />
-      {hint && <small className="muted">{hint}</small>}
-    </label>
+    <div className={`field${inline ? ' field-row' : ''}`}>
+      <span className="field-label-row">
+        <label className="field-label" htmlFor={id}>{label}</label>
+        {help}
+      </span>
+      <NumInput id={id} {...input} />
+      {hint && <small className="muted field-hint">{hint}</small>}
+    </div>
   )
 }
 
@@ -122,61 +137,72 @@ function ItemSelect({ rows, value, onChange }) {
   )
 }
 
-const MODAL_ANIM_MS = 200
-
-// 최종 결과 모달: 닫을 때도 페이드 아웃이 끝난 뒤 사라진다.
+// 최종 결과 모달 본문 (열기·닫기·페이드는 공용 Modal이 담당)
 function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market, cash, itemMsg }) {
-  const [closing, setClosing] = useState(false)
-  const closeTimer = useRef(null)
-  const requestClose = useRef(null)
-  requestClose.current = () => {
-    if (closeTimer.current) return
-    setClosing(true)
-    closeTimer.current = setTimeout(onClose, MODAL_ANIM_MS)
-  }
+  return (
+    <Modal title="최종 결과" onClose={onClose}>
+      <ItemSelect rows={rows} value={selected} onChange={onSelect} />
+      <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
+      <h3 className="sub">메소마켓으로 환전했을 때</h3>
+      <MarketResult market={market} spent={spent} cash={cash} />
+    </Modal>
+  )
+}
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') requestClose.current() }
-    document.addEventListener('keydown', onKey)
-    document.body.style.overflow = 'hidden' // 스크롤바가 사라져도 화면이 밀리지 않도록 html에 scrollbar-gutter를 둔다
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = ''
-      clearTimeout(closeTimer.current)
-    }
-  }, [])
+// "충전 캐시" 옆 ? 버튼의 설명: 카드결제 충전 캐시가 어떻게 계산됐는지 단계별로 보여준다
+function CardBreakdown({ card }) {
+  return (
+    <>
+      <ul className="breakdown">
+        <li><span>결제금액</span><strong>{fmt(card.paid)}원</strong></li>
+        <li>
+          <span>{pct(CARD_BONUS_RATE)}% 추가 충전{card.capped && ` (월 한도 ${fmt(CARD_TIER_BONUS_MAX)}캐시)`}</span>
+          <strong>{fmt(card.base)}원 × {pct(CARD_BONUS_RATE)}% = {fmt(card.tierBonus)}캐시</strong>
+        </li>
+        {card.over > 0 && (
+          <li>
+            <span>한도를 넘은 결제분 {pct(CARD_EXTRA_RATE)}%</span>
+            <strong>{fmt(card.over)}원 × {pct(CARD_EXTRA_RATE)}% = {fmt(card.overBonus)}캐시</strong>
+          </li>
+        )}
+        <li className="sum"><span>충전 캐시</span><strong>{fmt(card.cash)}캐시</strong></li>
+      </ul>
+      <p className="muted small">
+        {pct(CARD_BONUS_RATE)}% 추가 충전은 월 최대 {fmt(CARD_TIER_BONUS_MAX)}캐시까지만 적용되어, 결제금액 약 {fmt(Math.round(CARD_TIER_BONUS_MAX / CARD_BONUS_RATE))}원까지가
+        이 구간입니다. 그 금액을 넘은 결제분에는 {pct(CARD_EXTRA_RATE)}%가 추가로 충전됩니다. 한도는 월 기준이므로 한 달 결제액을 입력하세요.
+      </p>
+    </>
+  )
+}
 
-  return createPortal(
-    <div
-      className={`modal-backdrop${closing ? ' closing' : ''}`}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose.current() }}
-    >
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
-        <div className="modal-head">
-          <h2 id="result-title">최종 결과</h2>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={() => requestClose.current()} autoFocus>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>
-        </div>
-        <ItemSelect rows={rows} value={selected} onChange={onSelect} />
-        <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
-        <h3 className="sub">메소마켓으로 환전했을 때</h3>
-        <MarketResult market={market} spent={spent} cash={cash} />
-      </div>
-    </div>,
-    document.body,
+// "희망 체감 구매가" 옆 ? 버튼의 설명
+function DesiredHelp({ value }) {
+  const shown = value > 0 ? fmt(value) : '(희망 체감 구매가)'
+  return (
+    <>
+      <p>내가 1억 메소를 {shown}캐시를 주고 구매하는 것과 같은 효과를 가집니다.</p>
+      <p className="muted small">
+        입력하면 시세 표와 크레딧 표에 품목별 <strong>권장 판매가(억)</strong>가 표시됩니다.
+        권장 판매가 = 캐시 가격(크레딧 표는 크레딧 가격) ÷ 희망 체감 구매가이며, 이 가격 이상에 팔면 희망한 체감 구매가 이하로 메소를 산 것과 같아집니다.
+        예) 2,000을 입력하면 원더베리 낱개(5,400캐시)는 2.7억 이상에 파는 것이 목표 가격입니다.
+      </p>
+    </>
   )
 }
 
 // 저장된 값에 새 필드가 없을 때를 대비해 기본값과 병합한다
+// 주의: 최근 20건 평균(평균가) 입력은 시세 자동 검색(메이플옥션 API)이 생길 때까지 숨겨 두었으므로 계산 기준은 최저가로 고정한다.
+// 평균가를 다시 쓰려면 basis 고정을 지우고, 아래 JSX에서 "TODO(평균가)" 주석 처리된 부분을 되살린다.
 function mergeWithDefaults(saved) {
-  return { ...DEFAULTS, ...saved, prices: { ...DEFAULTS.prices, ...saved.prices } }
+  return { ...DEFAULTS, ...saved, basis: 'min', prices: { ...DEFAULTS.prices, ...saved.prices } }
 }
 
 export default function MvpCalculatorPage() {
   const [saved, setForm] = usePersistentState(STORAGE_KEY, INITIAL)
   const { headerSlot } = useOutletContext() ?? {}
   const [modalOpen, setModalOpen] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false) // 사용법 안내 표시 여부
+  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'card' | 'desired'
   const [toast, setToast] = useState(null) // { id, msg }
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -200,6 +226,17 @@ export default function MvpCalculatorPage() {
       ? '가격을 다시 확인하세요.'
       : undefined
   }
+  // 권장 판매가(억) 표시 문자열. price는 캐시 가격(크레딧 표는 크레딧 가격). 계산할 수 없으면 '-'
+  const recommendedText = (price) => {
+    const rec = recommendedPrice(price, f.desiredPerMeso)
+    return rec == null ? '-' : fmtEok(rec)
+  }
+  // 체감 구매가(캐시/억) 표시 문자열. 계산할 수 없으면 '-'
+  const perceivedText = (cashPrice, min) => {
+    const v = perceivedPrice(cashPrice, min)
+    return v == null ? '-' : fmt(v)
+  }
+  const desiredPerMeso = num(f.desiredPerMeso)
   const set = (k) => (v) => setForm({ ...f, [k]: v })
   const setIn = (group, key, sub) => (v) =>
     setForm({ ...f, [group]: { ...f[group], [key]: sub ? { ...f[group][key], [sub]: v } : v } })
@@ -207,13 +244,21 @@ export default function MvpCalculatorPage() {
     setForm({ ...f, customItems: f.customItems.map((c) => (c.id === id ? { ...c, [field]: v } : c)) })
   const addCustom = () =>
     setForm({ ...f, customItems: [...f.customItems, { id: `c${Date.now()}`, name: '', cashPrice: '', min: '', avg: '' }] })
-  // 시세 설정표의 최저가·평균가를 모두 0으로 되돌린다 (기본 품목 + 수동 추가 품목)
-  const resetPrices = () =>
-    setForm({
-      ...f,
-      prices: { ...f.prices, ...Object.fromEntries(AUCTION_ITEMS.map((i) => [i.key, { min: '', avg: '' }])) },
-      customItems: f.customItems.map((c) => ({ ...c, min: '', avg: '' })),
+  // "권장 판매가로 설정": 시세 설정표의 현재 최저가를 각 품목의 권장 판매가(표에 보이는 값)로 채운다 (기본 품목 + 수동 추가 품목).
+  // 희망 체감 구매가가 없으면 계산할 수 없으므로 안내만 하고, 권장 판매가를 계산할 수 없는 품목은 그대로 둔다.
+  const applyRecommendedPrices = () => {
+    if (!(num(f.desiredPerMeso) > 0)) { flash('희망 체감 구매가를 입력하세요.'); return }
+    const prices = { ...f.prices }
+    for (const item of AUCTION_ITEMS) {
+      const value = recommendedPriceInput(item.cashPrice, f.desiredPerMeso)
+      if (value != null) prices[item.key] = { ...prices[item.key], min: value }
+    }
+    const customItems = f.customItems.map((c) => {
+      const value = recommendedPriceInput(c.cashPrice, f.desiredPerMeso)
+      return value == null ? c : { ...c, min: value }
     })
+    setForm({ ...f, prices, customItems })
+  }
   const removeCustom = (id) =>
     setForm({ ...f, selected: f.selected === id ? 'best' : f.selected, customItems: f.customItems.filter((c) => c.id !== id) })
 
@@ -295,53 +340,78 @@ export default function MvpCalculatorPage() {
           chosen={chosen} spent={spent} market={market} cash={cash} itemMsg={itemMsg}
         />
       )}
+      {tourOpen && <Tour steps={MVP_TOUR_STEPS} onClose={() => setTourOpen(false)} />}
+      {help === 'card' && (
+        <Modal title="충전 캐시는 이렇게 계산돼요" onClose={() => setHelp(null)}>
+          <CardBreakdown card={card} />
+        </Modal>
+      )}
+      {help === 'desired' && (
+        <Modal title="희망 체감 구매가란?" onClose={() => setHelp(null)}>
+          <DesiredHelp value={desiredPerMeso} />
+        </Modal>
+      )}
       {toast && <div key={toast.id} className="toast" role="status">{toast.msg}</div>}
 
       <div className="page-title">
-        <h1>MVP 계산기</h1>
+        <div className="title-row">
+          <h1>MVP 계산기</h1>
+          <button type="button" className="btn secondary guide-btn" onClick={() => setTourOpen(true)}>사용법 보기</button>
+        </div>
         <p className="muted">입력값은 이 브라우저에 자동 저장됩니다. 메소 단위는 모두 “억”입니다.</p>
       </div>
 
       {/* 1. 캐시 충전 */}
       <section className="card">
         <h2>1. 캐시 충전</h2>
-        <div className="grid2">
-          <div>
-            <h3>카드결제 <small className="muted">월 {pct(CARD_BONUS_RATE)}%(최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 결제분 {pct(CARD_EXTRA_RATE)}% 추가 충전</small></h3>
-            <Field label="결제금액" value={f.cardPay} onChange={set('cardPay')} suffix="원" />
-            <p className="line">충전 캐시 <strong>{fmt(card.cash)}</strong></p>
-            {card.capped && (
-              <p className="muted small">
-                {fmt(card.base)}원 × {pct(CARD_BONUS_RATE)}% = {fmt(card.tierBonus)}캐시(월 한도)
-                {' '}+ 초과 {fmt(card.over)}원 × {pct(CARD_EXTRA_RATE)}% = {fmt(card.overBonus)}캐시
-              </p>
-            )}
+        {/* 구역별 상자: 넓은 화면은 2×2, 좁은 화면은 1열. 입력은 모두 라벨과 한 줄로 둔다 */}
+        <div className="subgrid">
+          <div className="subbox" data-tour="card">
+            <h3>카드결제 <small className="muted">월 {pct(CARD_BONUS_RATE)}% (최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 {pct(CARD_EXTRA_RATE)}%</small></h3>
+            <Field inline label="결제금액" value={f.cardPay} onChange={set('cardPay')} suffix="원" step={10000} />
+            <p className="line">
+              충전 캐시 <strong>{fmt(card.cash)}</strong>
+              <HelpButton label="충전 캐시 계산 설명 보기" onClick={() => setHelp('card')} />
+            </p>
           </div>
-          <div>
+
+          <div className="subbox" data-tour="gift">
             <h3>상품권 구매</h3>
-            <div className="row2">
-              <Field label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" max={GIFT_CASH_MAX} hint={`최대 ${fmt(GIFT_CASH_MAX)}캐시`} />
-              <Field label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} max={100} hint="최대 100%" />
+            <div className="field-rows">
+              <Field inline label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" max={GIFT_CASH_MAX} hint={`최대 ${fmt(GIFT_CASH_MAX)}`} />
+              <Field inline label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} max={100} hint="최대 100" />
             </div>
             <p className="line">실제 사용 현금 <strong>{fmt(giftCost)}원</strong></p>
           </div>
-        </div>
-        <div className="row2 narrow">
-          <Field label="메소 시세 (1억당 현금화)" value={f.bucketRate} onChange={set('bucketRate')} suffix="원" step={50} />
-        </div>
-        <div className="summary">
-          <div className="summary-fields">
-            <Field label="총 보유 캐시" value={f.cashManual ?? String(autoCash)} onChange={set('cashManual')} suffix="캐시" />
-            <Field label="실제 사용 현금" value={f.spentManual ?? String(autoSpent)} onChange={set('spentManual')} suffix="원" />
+
+          {/* 메소 환산 설정: 현금화 시세와 희망 체감 구매가 */}
+          <div className="subbox" data-tour="convert">
+            <h3>환산 설정</h3>
+            <div className="field-rows">
+              <Field inline label="메소 시세" value={f.bucketRate} onChange={set('bucketRate')} suffix="원/억" step={50} />
+              <Field
+                inline label="희망 체감 구매가" value={f.desiredPerMeso} onChange={set('desiredPerMeso')} suffix="캐시/억" step={50}
+                help={<HelpButton label="희망 체감 구매가 설명 보기" onClick={() => setHelp('desired')} />}
+              />
+            </div>
           </div>
-          {(f.cashManual != null || f.spentManual != null) && (
-            <p className="small muted">
-              직접 입력한 값으로 계산 중입니다.{' '}
-              <button type="button" className="linklike" onClick={() => setForm({ ...f, cashManual: null, spentManual: null })}>
-                자동 계산으로 되돌리기
-              </button>
-            </p>
-          )}
+
+          {/* 합계: 이후 모든 계산에 쓰이는 값 (직접 수정 가능) */}
+          <div className="subbox total" data-tour="total">
+            <h3>합계 <small className="muted">이후 계산에 사용됩니다</small></h3>
+            <div className="field-rows">
+              <Field inline label="총 보유 캐시" value={f.cashManual ?? String(autoCash)} onChange={set('cashManual')} suffix="캐시" />
+              <Field inline label="실제 사용 현금" value={f.spentManual ?? String(autoSpent)} onChange={set('spentManual')} suffix="원" />
+            </div>
+            {(f.cashManual != null || f.spentManual != null) && (
+              <p className="small muted">
+                직접 입력한 값으로 계산 중입니다.{' '}
+                <button type="button" className="linklike" onClick={() => setForm({ ...f, cashManual: null, spentManual: null })}>
+                  자동 계산으로 되돌리기
+                </button>
+              </p>
+            )}
+          </div>
         </div>
       </section>
 
@@ -349,6 +419,7 @@ export default function MvpCalculatorPage() {
       <section className="card">
         <div className="title-row sect-title">
           <h2>2. 경매장 시세 · 환산 설정</h2>
+          {/* TODO(평균가): 평균가 입력을 되살릴 때 함께 되살린다 (계산 기준 토글)
           <div className="basis-pick">
             <span className="field-label">계산 기준</span>
             <div className="seg" role="radiogroup" aria-label="판매 가격 기준">
@@ -358,13 +429,16 @@ export default function MvpCalculatorPage() {
               ))}
             </div>
           </div>
+          */}
         </div>
         <p className="muted small">단가는 1건(묶음은 1묶음) 기준 “억” 메소입니다.</p>
-        <div className="table-wrap">
+        <div className="table-wrap" data-tour="prices">
           <table className="rtable">
             <thead>
               <tr>
-                <th>품목</th><th>캐시 가격</th><th>현재 최저가(억)</th><th>최근 20건 평균(억)</th><th />
+                <th>품목</th><th>캐시 가격</th><th>권장 판매가(억)</th><th>현재 최저가(억)</th><th>체감 구매가<br /><small>캐시/억</small></th>
+                {/* TODO(평균가): <th>최근 20건 평균(억)</th> */}
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -372,24 +446,28 @@ export default function MvpCalculatorPage() {
                 <tr key={item.key}>
                   <td>{itemLabel(item)}</td>
                   <td data-label="캐시 가격">{fmt(item.cashPrice)}</td>
+                  <td data-label="권장 판매가(억)">{recommendedText(item.cashPrice)}</td>
                   <td data-label="최저가(억)"><NumInput warn={priceWarning(f.prices[item.key].min, item.cashPrice)} value={f.prices[item.key].min} onChange={setIn('prices', item.key, 'min')} /></td>
-                  <td data-label="평균가(억)"><NumInput warn={priceWarning(f.prices[item.key].avg, item.cashPrice)} value={f.prices[item.key].avg} onChange={setIn('prices', item.key, 'avg')} /></td>
+                  <td data-label="체감 구매가(캐시/억)">{perceivedText(item.cashPrice, f.prices[item.key].min)}</td>
+                  {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(f.prices[item.key].avg, item.cashPrice)} value={f.prices[item.key].avg} onChange={setIn('prices', item.key, 'avg')} /></td> */}
                   <td className="act" />
                 </tr>
               ))}
               {f.customItems.map((c) => (
                 <tr key={c.id}>
-                  <td><input type="text" className="name-input" placeholder="정확한 아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} /></td>
+                  <td><input type="text" className="name-input" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} /></td>
                   <td data-label="캐시 가격"><NumInput value={c.cashPrice} onChange={setCustom(c.id, 'cashPrice')} /></td>
+                  <td data-label="권장 판매가(억)">{recommendedText(c.cashPrice)}</td>
                   <td data-label="최저가(억)"><NumInput warn={priceWarning(c.min, num(c.cashPrice))} value={c.min} onChange={setCustom(c.id, 'min')} /></td>
-                  <td data-label="평균가(억)"><NumInput warn={priceWarning(c.avg, num(c.cashPrice))} value={c.avg} onChange={setCustom(c.id, 'avg')} /></td>
+                  <td data-label="체감 구매가(캐시/억)">{perceivedText(c.cashPrice, c.min)}</td>
+                  {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(c.avg, num(c.cashPrice))} value={c.avg} onChange={setCustom(c.id, 'avg')} /></td> */}
                   <td className="act"><button type="button" className="ghost danger" onClick={() => removeCustom(c.id)}>삭제</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <div className="row-actions">
+        <div className="row-actions" data-tour="price-actions">
           <button type="button" className="btn" onClick={addCustom}>+ 품목 추가</button>
           <div className="row-actions-end">
             <button type="button" className="btn refresh" onClick={refreshPrices} disabled={busy}>
@@ -398,14 +476,14 @@ export default function MvpCalculatorPage() {
               </svg>
               시세 새로고침
             </button>
-            <button type="button" className="btn secondary" onClick={resetPrices}>가격 초기화</button>
+            <button type="button" className="btn secondary" onClick={applyRecommendedPrices}>권장 판매가로 설정</button>
           </div>
         </div>
         {notice && <p className="warn small" role="alert">{notice}</p>}
       </section>
 
       {/* 3. 크레딧 */}
-      <section className="card">
+      <section className="card" data-tour="credit">
         <h2>3. 메이플 크레딧 효율</h2>
         <div className="row2 narrow">
           <Field label="보유 메이플 크레딧" value={f.credit} onChange={set('credit')} suffix="크레딧" />
@@ -414,7 +492,8 @@ export default function MvpCalculatorPage() {
           <table className="rtable">
             <thead>
               <tr>
-                <th>아이템</th><th>크레딧 가격</th><th>최저가(억)</th><th>평균가(억)</th>
+                <th>아이템</th><th>크레딧 가격</th><th>권장 판매가(억)</th><th>최저가(억)</th>
+                {/* TODO(평균가): <th>평균가(억)</th> */}
                 <th>1,000크레딧당<br /><small>판매 메소(억)</small></th><th>1억당<br /><small>필요 크레딧</small></th>
               </tr>
             </thead>
@@ -428,15 +507,16 @@ export default function MvpCalculatorPage() {
                   <tr key={item.key} className={isBest ? 'best' : ''}>
                     <td>{item.name}{isBest && <span className="badge">최고 효율</span>}</td>
                     <td data-label="크레딧 가격">{fmt(item.creditPrice)}</td>
+                    <td data-label="권장 판매가(억)">{recommendedText(item.creditPrice)}</td>
                     {item.shared ? (
                       <>
                         <td data-label="최저가(억)">{num(p.min) > 0 ? fmtEok(num(p.min)) : '-'}</td>
-                        <td data-label="평균가(억)">{num(p.avg) > 0 ? fmtEok(num(p.avg)) : '-'}</td>
+                        {/* TODO(평균가): <td data-label="평균가(억)">{num(p.avg) > 0 ? fmtEok(num(p.avg)) : '-'}</td> */}
                       </>
                     ) : (
                       <>
                         <td data-label="최저가(억)"><NumInput warn={priceWarning(p.min, item.creditPrice)} value={p.min} onChange={setIn('prices', item.key, 'min')} /></td>
-                        <td data-label="평균가(억)"><NumInput warn={priceWarning(p.avg, item.creditPrice)} value={p.avg} onChange={setIn('prices', item.key, 'avg')} /></td>
+                        {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(p.avg, item.creditPrice)} value={p.avg} onChange={setIn('prices', item.key, 'avg')} /></td> */}
                       </>
                     )}
                     {net > 0 ? (
@@ -471,7 +551,7 @@ export default function MvpCalculatorPage() {
       </section>
 
       {/* 4. 품목별 결과 */}
-      <section className="card">
+      <section className="card" data-tour="results">
         <div className="title-row">
           <h2>4. 보유 캐시를 한 품목으로 모두 샀을 때</h2>
           <span className="title-meta">
@@ -513,7 +593,7 @@ export default function MvpCalculatorPage() {
       </section>
 
       {/* 5. 최종 결과 */}
-      <section className="card result">
+      <section className="card result" data-tour="final">
         <h2>5. 최종 결과</h2>
         <ItemSelect rows={rows} value={f.selected} onChange={set('selected')} />
         <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />

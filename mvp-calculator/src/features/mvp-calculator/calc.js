@@ -123,6 +123,16 @@ export function planCredit(items, credit) {
 }
 
 /**
+ * 체감 구매가(캐시/억) = 캐시 가격 ÷ 현재 최저가(억): 메소 1억을 사는 데 드는 캐시.
+ * 캐시 가격이나 최저가가 비어 있거나 0이면 계산할 수 없어 null.
+ */
+export function perceivedPrice(cashPrice, unit) {
+  const price = num(cashPrice)
+  const u = num(unit)
+  return price > 0 && u > 0 ? price / u : null
+}
+
+/**
  * 캐시 상품 1종을 가진 캐시로 가능한 만큼 사서 경매장에 팔았을 때의 결과.
  * unit: 선택한 기준 단가(억, 상품 1건 기준). 남는 캐시는 무시한다.
  * ctx: { cash, spent, bucketRate, creditMeso }
@@ -138,7 +148,7 @@ export function evaluateCashItem(item, unit, ctx) {
     unit,
     netMeso,
     totalMeso,
-    perMeso: unit > 0 ? item.cashPrice / unit : 0, // 체감 구매가: 1억 메소당 캐시
+    perMeso: perceivedPrice(item.cashPrice, unit) ?? 0, // 체감 구매가: 1억 메소당 캐시
     bucketCash,
     profit: bucketCash - spent,
   }
@@ -170,6 +180,29 @@ export function pickResult(rows, selected, bucketRate) {
   if (best) return { best, chosen: best, emptyReason: null }
   if (rows.some((x) => x.ready)) return { best, chosen: null, emptyReason: 'cash' }
   return { best, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
+}
+
+/**
+ * 권장 판매가(억) = 캐시 가격 ÷ 희망 체감 구매가.
+ * 희망 체감 구매가는 "메소 1억을 몇 캐시에 산 것과 같게 만들고 싶은지"(캐시/억)이다.
+ * 캐시 가격이나 희망 체감 구매가가 비어 있거나 0이면 계산할 수 없어 null.
+ */
+export function recommendedPrice(cashPrice, desiredPerMeso) {
+  const price = num(cashPrice)
+  const desired = num(desiredPerMeso)
+  if (!(price > 0) || !(desired > 0)) return null
+  return price / desired
+}
+
+/**
+ * "권장 판매가로 설정"에서 입력칸에 넣을 값. 표에 보이는 권장 판매가(억, 소수점 둘째 자리까지 반올림)와 같은 값의 문자열.
+ * 권장 판매가를 계산할 수 없거나 반올림하면 0이 되면 null (그 품목은 건드리지 않는다).
+ */
+export function recommendedPriceInput(cashPrice, desiredPerMeso) {
+  const rec = recommendedPrice(cashPrice, desiredPerMeso)
+  if (rec == null) return null
+  const rounded = roundDecimal(rec, 2)
+  return rounded > 0 ? String(rounded) : null
 }
 
 export const SEARCH_MIN_MARGIN = 2000 // 검색 최소가격 계산 시 메소 시세에 더하는 값

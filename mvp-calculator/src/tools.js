@@ -3,6 +3,6 @@ export const TOOLS = [
   {
     path: '/mvp-calculator',
     title: 'MVP 계산기',
-    description: '캐시 충전 비용과 캐시 아이템 경매장 환산 손익을 계산합니다.',
+    description: '블랙 날먹 드가자',
   },
 ]
