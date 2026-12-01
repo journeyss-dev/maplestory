@@ -72,10 +72,10 @@ function migrateFromPrevious() {
 }
 const INITIAL = migrateFromPrevious() ?? DEFAULTS
 
-// 입력칸 한 묶음: 라벨 + 숫자 입력 + (선택) 도움말 버튼 + 안내 문구. inline이면 라벨과 입력칸을 한 줄에 나란히 둔다(좁으면 자동으로 줄바꿈).
+// 입력칸 한 묶음: 라벨 + 숫자 입력 + (선택) 도움말 버튼. inline이면 라벨과 입력칸을 한 줄에 나란히 둔다(좁으면 자동으로 줄바꿈).
 // help에는 "?" 버튼 같은 요소를 넘긴다. 버튼이 <label> 안에 있으면 라벨이 입력칸 대신 버튼에 연결되므로
 // 라벨과 입력칸은 htmlFor/id로 이어 주고 버튼은 라벨 밖에 둔다.
-function Field({ label, hint, help, inline, ...input }) {
+function Field({ label, help, inline, ...input }) {
   const id = useId()
   return (
     <div className={`field${inline ? ' field-row' : ''}`}>
@@ -84,7 +84,6 @@ function Field({ label, hint, help, inline, ...input }) {
         {help}
       </span>
       <NumInput id={id} {...input} />
-      {hint && <small className="muted field-hint">{hint}</small>}
     </div>
   )
 }
@@ -148,8 +147,8 @@ function ItemPicker({ rows, value, onChange }) {
 
   return (
     <div className="picker" ref={boxRef}>
-      <button type="button" className="btn secondary picker-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        기준 품목 변경 <span aria-hidden="true">▾</span>
+      <button type="button" className="btn picker-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        기준 품목 변경
       </button>
       {open && (
         <ul className="picker-menu" role="listbox" aria-label="기준 품목">
@@ -181,12 +180,12 @@ function MarketTitle({ marketRate }) {
 }
 
 // 최종 결과 모달 본문 (열기·닫기·페이드는 공용 Modal이 담당). 기준 품목 변경 버튼은 모달 제목 줄 오른쪽에 둔다.
-function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market, cash, itemMsg, marketRate, marketMsg }) {
+function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market, itemMsg, marketRate, marketMsg }) {
   return (
     <Modal title="최종 결과" onClose={onClose} headerExtra={<ItemPicker rows={rows} value={selected} onChange={onSelect} />}>
       <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
       <MarketTitle marketRate={marketRate} />
-      <MarketResult market={market} spent={spent} cash={cash} emptyMsg={marketMsg} />
+      <MarketResult market={market} spent={spent} emptyMsg={marketMsg} />
     </Modal>
   )
 }
@@ -213,6 +212,29 @@ function CardBreakdown({ card }) {
         {pct(CARD_BONUS_RATE)}% 추가 충전은 월 최대 {fmt(CARD_TIER_BONUS_MAX)}캐시까지만 적용되어, 결제금액 약 {fmt(Math.round(CARD_TIER_BONUS_MAX / CARD_BONUS_RATE))}원까지가
         이 구간입니다. 그 금액을 넘은 결제분에는 {pct(CARD_EXTRA_RATE)}%가 추가로 충전됩니다. 한도는 월 기준이므로 한 달 결제액을 입력하세요.
       </p>
+    </>
+  )
+}
+
+// "합계" 옆 ? 버튼의 설명: 총 보유 캐시와 실제 사용 현금이 어떻게 합쳐졌는지 보여준다 (직접 고친 값이 있으면 그 사실도 알린다)
+function TotalBreakdown({ card, giftCash, discount, giftCost, autoCash, autoSpent, cash, spent, manual }) {
+  return (
+    <>
+      <ul className="breakdown">
+        <li><span>카드 충전 캐시</span><strong>{fmt(card.cash)}캐시</strong></li>
+        <li><span>상품권 구매 캐시</span><strong>+ {fmt(giftCash)}캐시</strong></li>
+        <li className="sum"><span>총 보유 캐시</span><strong>{fmt(autoCash)}캐시</strong></li>
+      </ul>
+      <ul className="breakdown">
+        <li><span>카드 결제금액</span><strong>{fmt(card.paid)}원</strong></li>
+        <li><span>상품권 결제금액 ({num(discount)}% 할인)</span><strong>+ {fmt(giftCost)}원</strong></li>
+        <li className="sum"><span>실제 사용 현금</span><strong>{fmt(autoSpent)}원</strong></li>
+      </ul>
+      {manual && (
+        <p className="small">
+          지금은 직접 입력한 값으로 계산 중입니다: 총 보유 캐시 <strong>{fmt(cash)}캐시</strong>, 실제 사용 현금 <strong>{fmt(spent)}원</strong>
+        </p>
+      )}
     </>
   )
 }
@@ -374,7 +396,7 @@ export default function MvpCalculatorPage() {
       {modalOpen && (
         <ResultModal
           onClose={() => setModalOpen(false)} rows={rows} selected={f.selected} onSelect={set('selected')}
-          chosen={chosen} spent={spent} market={market} cash={cash} itemMsg={itemMsg}
+          chosen={chosen} spent={spent} market={market} itemMsg={itemMsg}
           marketRate={f.marketRate} marketMsg={marketMsg}
         />
       )}
@@ -392,6 +414,8 @@ export default function MvpCalculatorPage() {
       )}
       {help === 'total' && (
         <Modal title="합계 안내" onClose={() => setHelp(null)}>
+          <TotalBreakdown card={card} giftCash={clampGiftCash(f.giftCash)} discount={f.giftDiscount} giftCost={giftCost}
+            autoCash={autoCash} autoSpent={autoSpent} cash={cash} spent={spent} manual={f.cashManual != null || f.spentManual != null} />
           <p>이후 계산에 사용됩니다.</p>
           <p>카드 일상결제는 포함하지 않았습니다. 현재 보유중인 캐시로 직접 값을 변경할 수 있습니다.</p>
         </Modal>
@@ -414,10 +438,12 @@ export default function MvpCalculatorPage() {
           <div className="subbox input-md" data-tour="card">
             <h3>카드결제 <HelpButton label="카드결제 충전 캐시 계산 설명 보기" onClick={() => setHelp('card')} /></h3>
             <Field inline label="결제금액" value={f.cardPay} onChange={set('cardPay')} suffix="원" step={10000} />
+            {/* 계산된 값이라 입력칸은 아니지만, 입력칸과 같은 모양의 상자에 보여 준다 */}
             <div className="field-row line-row">
               <span className="field-label-row"><span className="field-label">충전 캐시</span></span>
-              <span className="line-value">
-                <strong>{fmt(card.cash)}</strong>
+              <span className="numinput">
+                <output className="value-box">{fmt(card.cash)}</output>
+                <em>캐시</em>
               </span>
             </div>
           </div>
@@ -427,10 +453,6 @@ export default function MvpCalculatorPage() {
             <div className="field-rows">
               <Field inline label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" step={10000} max={GIFT_CASH_MAX} placeholder="최대 60만" />
               <Field inline label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} max={100} />
-            </div>
-            <div className="field-row line-row">
-              <span className="field-label-row"><span className="field-label">실제 사용 현금</span></span>
-              <span className="line-value"><strong>{fmt(giftCost)}원</strong></span>
             </div>
           </div>
 
@@ -655,7 +677,7 @@ export default function MvpCalculatorPage() {
         <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
 
         <MarketTitle marketRate={f.marketRate} />
-        <MarketResult market={market} spent={spent} cash={cash} emptyMsg={marketMsg} />
+        <MarketResult market={market} spent={spent} emptyMsg={marketMsg} />
       </section>
     </>
   )
