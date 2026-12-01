@@ -253,6 +253,7 @@ tr.best { background: var(--best); }
   color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%;
 }
 .field-label-row .help-btn { margin-left: 0; }
+h1 .help-btn, h2 .help-btn { vertical-align: middle; }
 .help-btn:hover { color: var(--accent); border-color: var(--accent); }
 
 /* 캐시 충전 박스 안의 구역 나누기: 좁으면 1열, 넓으면(900px 이상) 2×2 */
@@ -386,3 +387,6 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
 
 /* 최종 결과의 "결과 이득/손해" 칸: 주황 테두리 */
 .stats > .result-box { border: 1px solid var(--accent); }
+
+/* 설명 문구 안에서 섹션·박스 제목을 가리키는 부분: 주황색 */
+.ref { color: var(--accent); }

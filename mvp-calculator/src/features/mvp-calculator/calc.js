@@ -268,6 +268,15 @@ export function marketConversion(cash, marketRate, bucketRate, spent, creditMeso
   return { meso, bucketCash, profit: bucketCash - spent }
 }
 
+/**
+ * 손익률(%) = 손익 ÷ 실제 사용 현금 × 100, 소수점 첫째 자리까지 반올림. 이득이면 +, 손해면 −.
+ * 실제 사용 현금이 0 이하면 비율을 정할 수 없어 null.
+ */
+export function profitRate(profit, spent) {
+  if (!(spent > 0)) return null
+  return roundDecimal((profit / spent) * 100, 1)
+}
+
 export const fmt = (n) => Math.round(n).toLocaleString('ko-KR')
 /**
  * 소수점 아래 digits자리까지 반올림한다 (기본 2자리 = 셋째 자리에서 반올림, 5는 올림).

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { tourScrollTop } from './tourMath.js'
+import Marked from './Marked.jsx'
 
 const TOUR_ANIM_MS = 250 // 닫힐 때 페이드 아웃이 끝나길 기다리는 시간 (styles/index.css의 tour 애니메이션과 맞춘다)
 const SPOT_PAD = 8 // 강조 상자가 대상보다 바깥으로 나오는 여백(px)
@@ -105,7 +106,7 @@ export default function Tour({ steps, onClose }) {
         </div>
         <div className="tour-progress"><span style={{ width: `${((index + 1) / steps.length) * 100}%` }} /></div>
         <h3>{step.title}</h3>
-        <p>{step.body}</p>
+        <p><Marked text={step.body} /></p>
         <div className="tour-actions">
           {index > 0 && <button type="button" className="btn secondary" onClick={() => actions.current.go(-1)}>이전</button>}
           <button type="button" className="btn" autoFocus onClick={() => (isLast ? actions.current.close() : actions.current.go(1))}>

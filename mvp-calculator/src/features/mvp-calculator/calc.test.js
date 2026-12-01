@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -232,4 +232,11 @@ test('권장 판매가로 설정: 시세 표 품목과 크레딧 전용 품목, 
   assert.equal(r.customItems[0].min, '0.5')
   assert.equal(r.customItems[1].min, '3') // 캐시 가격이 없어 계산할 수 없으면 그대로
   assert.equal(prices['sol-erda'].min, '8') // 입력 객체는 바꾸지 않는다
+})
+
+test('손익률: 손익 ÷ 실제 사용 현금 (%), 소수 첫째 자리 반올림', () => {
+  assert.equal(profitRate(-250000, 1000000), -25)
+  assert.equal(profitRate(599556, 1564000), 38.3)
+  assert.equal(profitRate(0, 500000), 0)
+  assert.equal(profitRate(1000, 0), null) // 사용 현금이 없으면 비율을 정할 수 없다
 })

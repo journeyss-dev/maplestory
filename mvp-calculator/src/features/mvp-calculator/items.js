@@ -1,7 +1,7 @@
 // 시세 단위: "억 메소". cashPrice: 캐시샵 판매가(캐시), creditPrice: 크레딧 상점 가격(크레딧).
 // 값은 화면에서 수정할 수 있다.
 
-// 경매장 시세 · 환산 설정에 표시되는 캐시 상품
+// 2. 메이플 옥션 가격 설정에 표시되는 캐시 상품
 // searchName: 메이플옥션에서 검색할 정확한 아이템 이름 (괄호 부분 제외)
 export const AUCTION_ITEMS = [
   { key: 'wonder-1', name: '위습의 원더베리', pack: '낱개', cashPrice: 5400, searchName: '위습의 원더베리' },

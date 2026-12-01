@@ -7,7 +7,7 @@ import Modal from '../../components/Modal.jsx'
 import Tour from '../../components/Tour.jsx'
 import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice,
+  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice, profitRate,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
@@ -17,8 +17,8 @@ import {
 } from './auction.js'
 
 const NO_PRICE = '가격을 설정하지 않았습니다.' // 가격이 0(미설정)이라 계산할 수 없을 때 공통 안내
-// 계산에 쓸 가격 기준(최저가/평균가)이 0일 때의 안내. 선택한 기준만 확인하고 다른 쪽 값으로 대신하지 않는다.
-const basisMsg = (basis) => `${basis === 'min' ? '최저가' : '평균가'}를 설정하지 않았습니다.`
+// 계산에 쓸 가격 기준(판매가격/평균가)이 0일 때의 안내. 선택한 기준만 확인하고 다른 쪽 값으로 대신하지 않는다.
+const basisMsg = (basis) => `${basis === 'min' ? '판매가격을' : '평균가를'} 설정하지 않았습니다.`
 const NO_AFFORDABLE = '보유 캐시로 살 수 있는 품목이 없습니다.'
 // 결과를 보여줄 수 없는 이유(calc.js pickResult의 emptyReason)에 맞는 안내 문구
 const emptyMessage = (reason, basis) => ({ unit: basisMsg(basis), setup: NO_PRICE, cash: NO_AFFORDABLE })[reason]
@@ -28,7 +28,7 @@ const DEFAULTS = {
   cardPay: '720000', // 현대카드 Plus 공지의 월 결제 예시 금액
   giftCash: '', // 비어 있으면 0. 입력칸에는 "최대 60만" 안내(placeholder)가 보인다
   giftDiscount: String(GIFT_DISCOUNT_DEFAULT),
-  basis: 'min', // 기본 가격 기준: 현재 최저가
+  basis: 'min', // 기본 가격 기준: 판매가격
   bucketRate: '1350', // 메소 시세: 1억 메소당 현금화 금액(원)
   desiredPerMeso: '2000', // 희망 체감 구매가(캐시/억): 비어 있으면 권장 판매가를 계산하지 않는다
   marketRate: '2000', // 메소마켓 시세(1억 메소당 필요한 메포). 시세를 가져오지 못할 때의 기본값
@@ -94,6 +94,22 @@ const Signed = ({ v }) => (
   </strong>
 )
 
+// 최종 결과의 네 칸: 실제 사용 현금 · 현금화 금액 · 결과(이득/손해) · 손익률 (결과와 손익률 두 칸에 주황 테두리). 기준 품목과 메소마켓 환전이 같은 모양을 쓴다.
+function ResultStats({ spent, bucketCash, profit }) {
+  const rate = profitRate(profit, spent)
+  return (
+    <div className="stats">
+      <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
+      <div><span>현금화 금액</span><strong>{fmt(bucketCash)}원</strong></div>
+      <div className="result-box"><span>결과</span><Signed v={profit} /></div>
+      <div className="result-box">
+        <span>손익률</span>
+        <strong className={profit >= 0 ? 'gain' : 'loss'}>{rate == null ? '-' : `${profit >= 0 ? '이득' : '손해'} ${Math.abs(rate)}%`}</strong>
+      </div>
+    </div>
+  )
+}
+
 // 선택한 기준 품목의 결과 (최종 결과 섹션과 모달에서 함께 사용)
 function ItemResult({ chosen, spent, emptyMsg }) {
   if (!chosen) return <p className="warn">{emptyMsg}</p>
@@ -103,12 +119,7 @@ function ItemResult({ chosen, spent, emptyMsg }) {
         <span className="muted">기준 품목</span> <span className="hl-item">{chosen.item.label}</span>
         <span className="muted"> {fmt(chosen.ev.count)}개 구매 + 크레딧 판매 포함</span>
       </p>
-      <div className="stats">
-        <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
-        <div><span>판매 메소 (크레딧 포함)</span><strong>{fmtEok(chosen.ev.totalMeso)}억</strong></div>
-        <div><span>현금화 금액</span><strong>{fmt(chosen.ev.bucketCash)}원</strong></div>
-        <div className="result-box"><span>결과</span><Signed v={chosen.ev.profit} /></div>
-      </div>
+      <ResultStats spent={spent} bucketCash={chosen.ev.bucketCash} profit={chosen.ev.profit} />
     </>
   )
 }
@@ -116,12 +127,7 @@ function ItemResult({ chosen, spent, emptyMsg }) {
 function MarketResult({ market, spent, emptyMsg }) {
   if (!market) return <p className="warn">{emptyMsg}</p>
   return (
-    <div className="stats">
-      <div><span>총 보유 메포 → 메소(크레딧 포함)</span><strong>{fmtEok(market.meso, 2)}억</strong></div>
-      <div><span>현금화 금액 (메소 시세)</span><strong>{fmt(market.bucketCash)}원</strong></div>
-      <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
-      <div className="result-box"><span>결과</span><Signed v={market.profit} /></div>
-    </div>
+    <ResultStats spent={spent} bucketCash={market.bucketCash} profit={market.profit} />
   )
 }
 
@@ -239,6 +245,31 @@ function TotalBreakdown({ card, giftCash, discount, giftCost, autoCash, autoSpen
   )
 }
 
+// "4. 손익 계산" 옆 ? 버튼의 설명: 표의 가정과 각 열의 계산 방법
+function ProfitHelp() {
+  return (
+    <>
+      <p>
+        품목마다 <strong>"보유 캐시로 그 품목만 살 수 있는 만큼 사서 경매장에 판다"</strong>고 가정했을 때의 결과를 보여 줍니다.
+        <span className="ref">1. 재화 설정</span>의 총 보유 캐시와 실제 사용 현금, <span className="ref">2번</span>의 판매가격, <span className="ref">3번</span>의 크레딧 판매 메소가 모두 쓰입니다.
+      </p>
+      <ul className="breakdown">
+        <li><span>구매 수량</span><strong>보유 캐시 ÷ 캐시 가격 (소수점 버림)</strong></li>
+        <li><span>체감 구매가 (캐시/억)</span><strong>캐시 가격 ÷ 판매가격</strong></li>
+        <li><span>판매 메소 (억)</span><strong>구매 수량 × 판매가격 × (1 − {pct(MESO_SELL_FEE)}%)</strong></li>
+        <li><span>크레딧 포함 판매 메소</span><strong>판매 메소 + 크레딧 판매 메소</strong></li>
+        <li><span>현금화</span><strong>크레딧 포함 판매 메소 × 메소 시세</strong></li>
+        <li className="sum"><span>손익</span><strong>현금화 − 실제 사용 현금</strong></li>
+      </ul>
+      <p className="muted small">
+        남는 캐시는 계산에 넣지 않습니다. 판매 수수료 {pct(MESO_SELL_FEE)}%는 경매장 판매 시 빠지는 금액입니다.
+        현금화 금액이 가장 큰 품목에는 <strong>최고</strong> 표시가 붙고, 그 품목이 <span className="ref">5. 최종 결과</span>의 기본 기준 품목이 됩니다.
+        판매가격이 비어 있는 품목은 계산할 수 없어 안내 문구가 나옵니다.
+      </p>
+    </>
+  )
+}
+
 // "환산 설정" 옆 ? 버튼의 설명: 메소 시세와 희망 체감 구매가
 function ConvertHelp({ value }) {
   const shown = value > 0 ? fmt(value) : '(희망 체감 구매가)'
@@ -256,7 +287,7 @@ function ConvertHelp({ value }) {
 }
 
 // 저장된 값에 새 필드가 없을 때를 대비해 기본값과 병합한다
-// 주의: 최근 20건 평균(평균가) 입력은 시세 자동 검색(메이플옥션 API)이 생길 때까지 숨겨 두었으므로 계산 기준은 최저가로 고정한다.
+// 주의: 최근 20건 평균(평균가) 입력은 시세 자동 검색(메이플옥션 API)이 생길 때까지 숨겨 두었으므로 계산 기준은 판매가격으로 고정한다.
 // 평균가를 다시 쓰려면 basis 고정을 지우고, 아래 JSX에서 "TODO(평균가)" 주석 처리된 부분을 되살린다.
 function mergeWithDefaults(saved) {
   return { ...DEFAULTS, ...saved, basis: 'min', prices: { ...DEFAULTS.prices, ...saved.prices } }
@@ -267,7 +298,7 @@ export default function MvpCalculatorPage() {
   const { headerSlot } = useOutletContext() ?? {}
   const [modalOpen, setModalOpen] = useState(false)
   const [tourOpen, setTourOpen] = useState(false) // 사용법 안내 표시 여부
-  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'card' | 'convert' | 'total'
+  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'page' | 'card' | 'convert' | 'total' | 'profit'
   const [toast, setToast] = useState(null) // { id, msg }
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -309,7 +340,7 @@ export default function MvpCalculatorPage() {
     setForm({ ...f, customItems: f.customItems.map((c) => (c.id === id ? { ...c, [field]: v } : c)) })
   const addCustom = () =>
     setForm({ ...f, customItems: [...f.customItems, { id: `c${Date.now()}`, name: '', cashPrice: '', min: '', avg: '' }] })
-  // "권장 판매가로 설정": 시세 표(기본 품목·수동 추가 품목)와 크레딧 표(크레딧 전용 품목)의 현재 최저가를
+  // "권장 판매가로 설정": 시세 표(기본 품목·수동 추가 품목)와 크레딧 표(크레딧 전용 품목)의 판매가격을
   // 각 품목의 권장 판매가(표에 보이는 값)로 채운다. 희망 체감 구매가가 없으면 계산할 수 없으므로 안내만 한다.
   const applyRecommendedPrices = () => {
     if (!(num(f.desiredPerMeso) > 0)) { flash('희망 체감 구매가를 입력하세요.'); return }
@@ -404,7 +435,7 @@ export default function MvpCalculatorPage() {
       {help === 'card' && (
         <Modal title="충전 캐시는 이렇게 계산돼요" onClose={() => setHelp(null)}>
           <p className="muted small">월 {pct(CARD_BONUS_RATE)}% (최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 {pct(CARD_EXTRA_RATE)}%</p>
-          <p>메이플스토리 현대카드 Plus를 사용하는 기준으로 계산합니다. 메이플스토리 현대카드 Plus를 사용하고 있지 않다면, 아래 "합계"에서 총 보유 캐시와 실제 사용 현금을 직접 수정해 주세요.</p>
+          <p>메이플스토리 현대카드 Plus를 사용하는 기준으로 계산합니다. 메이플스토리 현대카드 Plus를 사용하고 있지 않다면, 아래 <span className="ref">합계</span>에서 총 보유 캐시와 실제 사용 현금을 직접 수정해 주세요.</p>
           <CardBreakdown card={card} />
         </Modal>
       )}
@@ -413,22 +444,33 @@ export default function MvpCalculatorPage() {
           <ConvertHelp value={desiredPerMeso} />
         </Modal>
       )}
+      {help === 'page' && (
+        <Modal title="MVP 계산기란?" onClose={() => setHelp(null)}>
+          <p>캐시를 충전하는 데 쓴 현금과, 그 캐시(와 크레딧)로 산 아이템을 경매장에 팔아 현금화한 금액을 비교해 이득인지 손해인지 보여 줍니다.</p>
+          <p>입력값은 이 브라우저에 자동 저장됩니다.</p>
+          <p>메소 단위는 모두 “억”입니다.</p>
+        </Modal>
+      )}
+      {help === 'profit' && (
+        <Modal title="손익 계산이란?" onClose={() => setHelp(null)}>
+          <ProfitHelp />
+        </Modal>
+      )}
       {help === 'total' && (
         <Modal title="합계 안내" onClose={() => setHelp(null)}>
           <TotalBreakdown card={card} giftCash={clampGiftCash(f.giftCash)} discount={f.giftDiscount} giftCost={giftCost}
             autoCash={autoCash} autoSpent={autoSpent} cash={cash} spent={spent} manual={f.cashManual != null || f.spentManual != null} />
           <p>이후 계산에 사용됩니다.</p>
-          <p>카드 일상결제는 포함하지 않았습니다. 현재 보유중인 캐시로 직접 값을 변경할 수 있습니다.</p>
+          <p>카드 일상결제는 포함하지 않았습니다. 현재 보유 중인 캐시로 직접 값을 변경할 수 있습니다.</p>
         </Modal>
       )}
       {toast && <div key={toast.id} className="toast" role="status">{toast.msg}</div>}
 
       <div className="page-title">
         <div className="title-row">
-          <h1>MVP 계산기</h1>
+          <h1>MVP 계산기 <HelpButton label="MVP 계산기 설명 보기" onClick={() => setHelp('page')} /></h1>
           <button type="button" className="btn secondary guide-btn" onClick={() => setTourOpen(true)}>사용법 보기</button>
         </div>
-        <p className="muted">입력값은 이 브라우저에 자동 저장됩니다. 메소 단위는 모두 “억”입니다.</p>
       </div>
 
       {/* 1. 재화 설정 */}
@@ -497,12 +539,12 @@ export default function MvpCalculatorPage() {
       {/* 2. 시세 입력 */}
       <section className="card">
         <div className="title-row sect-title">
-          <h2>2. 경매장 시세 · 환산 설정</h2>
+          <h2>2. 메이플 옥션 가격 설정</h2>
           {/* TODO(평균가): 평균가 입력을 되살릴 때 함께 되살린다 (계산 기준 토글)
           <div className="basis-pick">
             <span className="field-label">계산 기준</span>
-            <div className="seg" role="radiogroup" aria-label="판매 가격 기준">
-              {[['avg', '평균가'], ['min', '최저가']].map(([v, l]) => (
+            <div className="seg" role="radiogroup" aria-label="판매가격 기준">
+              {[['avg', '평균가'], ['min', '판매가격']].map(([v, l]) => (
                 <button key={v} type="button" role="radio" aria-checked={f.basis === v}
                   className={f.basis === v ? 'on' : ''} onClick={() => set('basis')(v)}>{l}</button>
               ))}
@@ -510,12 +552,11 @@ export default function MvpCalculatorPage() {
           </div>
           */}
         </div>
-        <p className="muted small">단가는 1건(묶음은 1묶음) 기준 “억” 메소입니다.</p>
         <div className="table-wrap" data-tour="prices">
           <table className="rtable">
             <thead>
               <tr>
-                <th>품목</th><th>캐시 가격</th><th>권장 판매가(억)</th><th>현재 최저가(억)</th><th>체감 구매가<br /><small>캐시/억</small></th>
+                <th>품목</th><th>캐시 가격</th><th>권장 판매가(억)</th><th>판매가격(억)</th><th>체감 구매가<br /><small>캐시/억</small></th>
                 {/* TODO(평균가): <th>최근 20건 평균(억)</th> */}
                 <th />
               </tr>
@@ -526,7 +567,7 @@ export default function MvpCalculatorPage() {
                   <td>{itemLabel(item)}</td>
                   <td data-label="캐시 가격">{fmt(item.cashPrice)}</td>
                   <td data-label="권장 판매가(억)">{recommendedText(item.cashPrice)}</td>
-                  <td data-label="최저가(억)"><NumInput warn={priceWarning(f.prices[item.key].min, item.cashPrice)} value={f.prices[item.key].min} onChange={setIn('prices', item.key, 'min')} /></td>
+                  <td data-label="판매가격(억)"><NumInput warn={priceWarning(f.prices[item.key].min, item.cashPrice)} value={f.prices[item.key].min} onChange={setIn('prices', item.key, 'min')} /></td>
                   <td data-label="체감 구매가(캐시/억)">{perceivedText(item.cashPrice, f.prices[item.key].min)}</td>
                   {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(f.prices[item.key].avg, item.cashPrice)} value={f.prices[item.key].avg} onChange={setIn('prices', item.key, 'avg')} /></td> */}
                   <td className="act" />
@@ -537,7 +578,7 @@ export default function MvpCalculatorPage() {
                   <td><input type="text" className="name-input" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} /></td>
                   <td data-label="캐시 가격"><NumInput value={c.cashPrice} onChange={setCustom(c.id, 'cashPrice')} /></td>
                   <td data-label="권장 판매가(억)">{recommendedText(c.cashPrice)}</td>
-                  <td data-label="최저가(억)"><NumInput warn={priceWarning(c.min, num(c.cashPrice))} value={c.min} onChange={setCustom(c.id, 'min')} /></td>
+                  <td data-label="판매가격(억)"><NumInput warn={priceWarning(c.min, num(c.cashPrice))} value={c.min} onChange={setCustom(c.id, 'min')} /></td>
                   <td data-label="체감 구매가(캐시/억)">{perceivedText(c.cashPrice, c.min)}</td>
                   {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(c.avg, num(c.cashPrice))} value={c.avg} onChange={setCustom(c.id, 'avg')} /></td> */}
                   <td className="act"><button type="button" className="ghost danger" onClick={() => removeCustom(c.id)}>삭제</button></td>
@@ -563,13 +604,15 @@ export default function MvpCalculatorPage() {
 
       {/* 3. 크레딧 */}
       <section className="card" data-tour="credit">
-        <h2>3. 메이플 크레딧 효율</h2>
-        <p className="muted small">보유 크레딧 <strong>{fmt(num(f.credit))}</strong> · 1. 재화 설정에서 바꿀 수 있어요.</p>
+        <div className="title-row">
+          <h2>3. 메이플 크레딧 효율</h2>
+          <span className="title-meta">보유 크레딧 <strong>{fmt(num(f.credit))}</strong></span>
+        </div>
         <div className="table-wrap">
           <table className="rtable">
             <thead>
               <tr>
-                <th>아이템</th><th>크레딧 가격</th><th>권장 판매가(억)</th><th>최저가(억)</th>
+                <th>아이템</th><th>크레딧 가격</th><th>권장 판매가(억)</th><th>판매가격(억)</th>
                 {/* TODO(평균가): <th>평균가(억)</th> */}
                 <th>1,000크레딧당<br /><small>판매 메소(억)</small></th><th>1억당<br /><small>필요 크레딧</small></th>
               </tr>
@@ -587,12 +630,12 @@ export default function MvpCalculatorPage() {
                     <td data-label="권장 판매가(억)">{recommendedText(item.creditPrice)}</td>
                     {item.shared ? (
                       <>
-                        <td data-label="최저가(억)">{num(p.min) > 0 ? fmtEok(num(p.min)) : '-'}</td>
+                        <td data-label="판매가격(억)">{num(p.min) > 0 ? fmtEok(num(p.min)) : '-'}</td>
                         {/* TODO(평균가): <td data-label="평균가(억)">{num(p.avg) > 0 ? fmtEok(num(p.avg)) : '-'}</td> */}
                       </>
                     ) : (
                       <>
-                        <td data-label="최저가(억)"><NumInput warn={priceWarning(p.min, item.creditPrice)} value={p.min} onChange={setIn('prices', item.key, 'min')} /></td>
+                        <td data-label="판매가격(억)"><NumInput warn={priceWarning(p.min, item.creditPrice)} value={p.min} onChange={setIn('prices', item.key, 'min')} /></td>
                         {/* TODO(평균가): <td data-label="평균가(억)"><NumInput warn={priceWarning(p.avg, item.creditPrice)} value={p.avg} onChange={setIn('prices', item.key, 'avg')} /></td> */}
                       </>
                     )}
@@ -608,7 +651,6 @@ export default function MvpCalculatorPage() {
             </tbody>
           </table>
         </div>
-        <p className="muted small">크레딧 가격은 고정값입니다. 수수료 {pct(MESO_SELL_FEE)}% 후 메소 기준이며, 로얄스타일·원더베리는 위 설정표의 낱개 시세를 사용합니다.</p>
         {num(f.credit) > 0 && (
           credit.plan.length > 0 ? (
             <div className="plan">
@@ -627,15 +669,14 @@ export default function MvpCalculatorPage() {
         )}
       </section>
 
-      {/* 4. 품목별 결과 */}
+      {/* 4. 손익 계산 (품목별 결과) */}
       <section className="card" data-tour="results">
         <div className="title-row">
-          <h2>4. 보유 캐시를 한 품목으로 모두 샀을 때</h2>
+          <h2>4. 손익 계산 <HelpButton label="손익 계산 설명 보기" onClick={() => setHelp('profit')} /></h2>
           <span className="title-meta">
             크레딧 판매 총 메소 <strong>{fmtEok(credit.netMeso, 2)}억</strong>
           </span>
         </div>
-        <p className="muted small">남는 캐시는 무시합니다. 크레딧 판매 메소를 더해 현금화·손익을 계산합니다.</p>
         <div className="table-wrap">
           <table className="rtable">
             <thead>
