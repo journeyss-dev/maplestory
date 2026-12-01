@@ -1,0 +1,25 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { stepValue } from './numInputMath.js'
+
+test('−/+: 단위만큼 바뀌고 비어 있으면 0에서 시작한다', () => {
+  assert.equal(stepValue('720000', 1, 10000), 730000)
+  assert.equal(stepValue('720000', -1, 10000), 710000)
+  assert.equal(stepValue('', 1, 10000), 10000)
+})
+
+test('−/+: 0 아래로 내려가지 않는다', () => {
+  assert.equal(stepValue('5000', -1, 10000), 0)
+  assert.equal(stepValue('0', -1, 50), 0)
+})
+
+test('−/+: 최댓값을 넘지 않는다 (구매 캐시 600,000, 할인율 100)', () => {
+  assert.equal(stepValue('595000', 1, 10000, 600000), 600000)
+  assert.equal(stepValue('600000', 1, 10000, 600000), 600000)
+  assert.equal(stepValue('100', 1, 0.1, 100), 100) // 100%에서 +를 눌러도 100.1이 되지 않는다
+})
+
+test('−/+: 소수 단위도 부동소수점 오차 없이 계산한다', () => {
+  assert.equal(stepValue('5.9', 1, 0.1), 6)
+  assert.equal(stepValue('0.3', 1, 0.1), 0.4) // 0.1 + 0.2 같은 오차가 생기지 않는다
+})

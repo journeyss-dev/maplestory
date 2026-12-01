@@ -26,7 +26,7 @@ const pct = (rate) => Math.round(rate * 1000) / 10 // 0.07 → 7 (부동소수�
 
 const DEFAULTS = {
   cardPay: '720000', // 현대카드 Plus 공지의 월 결제 예시 금액
-  giftCash: '0',
+  giftCash: '', // 비어 있으면 0. 입력칸에는 "최대 60만" 안내(placeholder)가 보인다
   giftDiscount: String(GIFT_DISCOUNT_DEFAULT),
   basis: 'min', // 기본 가격 기준: 현재 최저가
   bucketRate: '1350', // 메소 시세: 1억 메소당 현금화 금액(원)
@@ -40,18 +40,19 @@ const DEFAULTS = {
   spentManual: null, // 실제 사용 현금 직접 입력값 (null이면 자동 계산)
 }
 
-const STORAGE_KEY = 'mvp-calculator:v7'
+const STORAGE_KEY = 'mvp-calculator:v8'
 
-// 이전 버전(v6, v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
+// 이전 버전(v7, v6, v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
 //  - 시세 "0"(v3까지의 기본값) → 빈 값
 //  - 카드결제 "700000"(v4까지의 기본값) → 720000
 //  - 메소마켓 시세 빈 값(v5까지의 기본값) → 2000
 //  - 희망 체감 구매가 빈 값(v6까지의 기본값) → 2000
+//  - 구매 캐시 "0"(v7까지의 기본값) → 빈 값
 function migrateFromPrevious() {
   try {
     if (localStorage.getItem(STORAGE_KEY) !== null) return null
     const old = JSON.parse(
-      localStorage.getItem('mvp-calculator:v6') ?? localStorage.getItem('mvp-calculator:v5')
+      localStorage.getItem('mvp-calculator:v7') ?? localStorage.getItem('mvp-calculator:v6') ?? localStorage.getItem('mvp-calculator:v5')
         ?? localStorage.getItem('mvp-calculator:v4') ?? localStorage.getItem('mvp-calculator:v3'),
     )
     if (!old || typeof old !== 'object') return null
@@ -63,7 +64,8 @@ function migrateFromPrevious() {
     const cardPay = old.cardPay === '700000' ? DEFAULTS.cardPay : old.cardPay
     const marketRate = old.marketRate ? old.marketRate : DEFAULTS.marketRate
     const desiredPerMeso = old.desiredPerMeso ? old.desiredPerMeso : DEFAULTS.desiredPerMeso
-    return { ...DEFAULTS, ...old, cardPay, marketRate, desiredPerMeso, prices: { ...DEFAULTS.prices, ...prices }, customItems }
+    const giftCash = old.giftCash === '0' ? DEFAULTS.giftCash : old.giftCash
+    return { ...DEFAULTS, ...old, cardPay, marketRate, desiredPerMeso, giftCash, prices: { ...DEFAULTS.prices, ...prices }, customItems }
   } catch {
     return null
   }
@@ -106,45 +108,85 @@ function ItemResult({ chosen, spent, emptyMsg }) {
         <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
         <div><span>판매 메소 (크레딧 포함)</span><strong>{fmtEok(chosen.ev.totalMeso)}억</strong></div>
         <div><span>현금화 금액</span><strong>{fmt(chosen.ev.bucketCash)}원</strong></div>
-        <div><span>결과</span><Signed v={chosen.ev.profit} /></div>
+        <div className="result-box"><span>결과</span><Signed v={chosen.ev.profit} /></div>
       </div>
     </>
   )
 }
 
-function MarketResult({ market, spent, cash }) {
-  if (!market) return <p className="warn">{NO_PRICE}</p>
+function MarketResult({ market, spent, emptyMsg }) {
+  if (!market) return <p className="warn">{emptyMsg}</p>
   return (
     <div className="stats">
       <div><span>총 보유 메포 → 메소(크레딧 포함)</span><strong>{fmtEok(market.meso, 2)}억</strong></div>
       <div><span>현금화 금액 (메소 시세)</span><strong>{fmt(market.bucketCash)}원</strong></div>
       <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
-      <div><span>결과</span><Signed v={market.profit} /></div>
+      <div className="result-box"><span>결과</span><Signed v={market.profit} /></div>
     </div>
   )
 }
 
-// 기준 품목 선택 (최종 결과 섹션과 모달에서 함께 사용)
-function ItemSelect({ rows, value, onChange }) {
+// 기준 품목 변경: 버튼을 누르면 아래에 품목 목록이 열리고, 하나를 고르면 바로 적용된다 (최종 결과 섹션과 모달에서 함께 사용)
+function ItemPicker({ rows, value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef(null)
+  const options = [{ key: 'best', label: '현금화 금액이 가장 큰 품목 (자동)' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
+  const current = options.some((o) => o.key === value) ? value : 'best' // 없어진 품목을 가리키면 자동으로 본다
+
+  // 목록이 열려 있는 동안: 바깥을 누르면 닫고, Esc는 모달 안에서도 목록만 닫는다
+  useEffect(() => {
+    if (!open) return undefined
+    const onPointer = (e) => { if (!boxRef.current?.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey, true) // 캡처 단계에서 가로채야 모달의 Esc 닫기보다 먼저 처리된다
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey, true)
+    }
+  }, [open])
+
   return (
-    <label className="field inline">
-      <span className="field-label">기준 품목</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="best">현금화 금액이 가장 큰 품목 (자동)</option>
-        {rows.map(({ item }) => <option key={item.key} value={item.key}>{item.label}</option>)}
-      </select>
-    </label>
+    <div className="picker" ref={boxRef}>
+      <button type="button" className="btn secondary picker-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        기준 품목 변경 <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <ul className="picker-menu" role="listbox" aria-label="기준 품목">
+          {options.map((o) => (
+            <li key={o.key}>
+              <button
+                type="button" role="option" aria-selected={current === o.key} className={current === o.key ? 'on' : ''}
+                onClick={() => { onChange(o.key); setOpen(false) }}
+              >
+                {o.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
-// 최종 결과 모달 본문 (열기·닫기·페이드는 공용 Modal이 담당)
-function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market, cash, itemMsg }) {
+// "메소마켓으로 환전했을 때" 제목 줄: 같은 줄 오른쪽에 계산에 쓴 메포 시세를 보여 준다 (입력은 1. 재화 설정에서)
+function MarketTitle({ marketRate }) {
+  const rate = num(marketRate)
   return (
-    <Modal title="최종 결과" onClose={onClose}>
-      <ItemSelect rows={rows} value={selected} onChange={onSelect} />
+    <div className="title-row sub-title">
+      <h3>메소마켓으로 환전했을 때</h3>
+      <span className="title-meta">메포 시세 <strong>{rate > 0 ? fmt(rate) : '미설정'}</strong></span>
+    </div>
+  )
+}
+
+// 최종 결과 모달 본문 (열기·닫기·페이드는 공용 Modal이 담당). 기준 품목 변경 버튼은 모달 제목 줄 오른쪽에 둔다.
+function ResultModal({ onClose, rows, selected, onSelect, chosen, spent, market, cash, itemMsg, marketRate, marketMsg }) {
+  return (
+    <Modal title="최종 결과" onClose={onClose} headerExtra={<ItemPicker rows={rows} value={selected} onChange={onSelect} />}>
       <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
-      <h3 className="sub">메소마켓으로 환전했을 때</h3>
-      <MarketResult market={market} spent={spent} cash={cash} />
+      <MarketTitle marketRate={marketRate} />
+      <MarketResult market={market} spent={spent} cash={cash} emptyMsg={marketMsg} />
     </Modal>
   )
 }
@@ -175,12 +217,13 @@ function CardBreakdown({ card }) {
   )
 }
 
-// "희망 체감 구매가" 옆 ? 버튼의 설명
-function DesiredHelp({ value }) {
+// "환산 설정" 옆 ? 버튼의 설명: 메소 시세와 희망 체감 구매가
+function ConvertHelp({ value }) {
   const shown = value > 0 ? fmt(value) : '(희망 체감 구매가)'
   return (
     <>
-      <p>내가 1억 메소를 {shown}캐시를 주고 구매하는 것과 같은 효과를 가집니다.</p>
+      <p><strong>메소 시세</strong>: 메소 1억을 현금화할 때 받는 금액(원)입니다. 메소를 팔았을 때의 현금화 금액 계산에 쓰입니다.</p>
+      <p><strong>희망 체감 구매가</strong>: 내가 1억 메소를 {shown}캐시를 주고 구매하는 것과 같은 효과를 가집니다.</p>
       <p className="muted small">
         입력하면 시세 표와 크레딧 표에 품목별 <strong>권장 판매가(억)</strong>가 표시됩니다.
         권장 판매가 = 캐시 가격(크레딧 표는 크레딧 가격) ÷ 희망 체감 구매가이며, 이 가격 이상에 팔면 희망한 체감 구매가 이하로 메소를 산 것과 같아집니다.
@@ -202,7 +245,7 @@ export default function MvpCalculatorPage() {
   const { headerSlot } = useOutletContext() ?? {}
   const [modalOpen, setModalOpen] = useState(false)
   const [tourOpen, setTourOpen] = useState(false) // 사용법 안내 표시 여부
-  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'card' | 'desired'
+  const [help, setHelp] = useState(null) // 열려 있는 설명 모달: null | 'card' | 'convert' | 'total'
   const [toast, setToast] = useState(null) // { id, msg }
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -316,6 +359,8 @@ export default function MvpCalculatorPage() {
 
   const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, chosen, emptyReason, market } = r
   const itemMsg = emptyMessage(emptyReason, f.basis) // 최종 결과를 못 보여줄 때의 안내
+  // 메소마켓 환전 결과를 못 보여줄 때의 안내: 메포 시세가 없으면 그것부터 알려 준다 (입력은 1. 재화 설정)
+  const marketMsg = num(f.marketRate) > 0 ? NO_PRICE : '메포 시세를 설정하지 않았습니다. (1. 재화 설정)'
 
   return (
     <>
@@ -330,17 +375,25 @@ export default function MvpCalculatorPage() {
         <ResultModal
           onClose={() => setModalOpen(false)} rows={rows} selected={f.selected} onSelect={set('selected')}
           chosen={chosen} spent={spent} market={market} cash={cash} itemMsg={itemMsg}
+          marketRate={f.marketRate} marketMsg={marketMsg}
         />
       )}
       {tourOpen && <Tour steps={MVP_TOUR_STEPS} onClose={() => setTourOpen(false)} />}
       {help === 'card' && (
         <Modal title="충전 캐시는 이렇게 계산돼요" onClose={() => setHelp(null)}>
+          <p className="muted small">월 {pct(CARD_BONUS_RATE)}% (최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 {pct(CARD_EXTRA_RATE)}%</p>
           <CardBreakdown card={card} />
         </Modal>
       )}
-      {help === 'desired' && (
-        <Modal title="희망 체감 구매가란?" onClose={() => setHelp(null)}>
-          <DesiredHelp value={desiredPerMeso} />
+      {help === 'convert' && (
+        <Modal title="환산 설정이란?" onClose={() => setHelp(null)}>
+          <ConvertHelp value={desiredPerMeso} />
+        </Modal>
+      )}
+      {help === 'total' && (
+        <Modal title="합계 안내" onClose={() => setHelp(null)}>
+          <p>이후 계산에 사용됩니다.</p>
+          <p>카드 일상결제는 포함하지 않았습니다. 현재 보유중인 캐시로 직접 값을 변경할 수 있습니다.</p>
         </Modal>
       )}
       {toast && <div key={toast.id} className="toast" role="status">{toast.msg}</div>}
@@ -353,44 +406,55 @@ export default function MvpCalculatorPage() {
         <p className="muted">입력값은 이 브라우저에 자동 저장됩니다. 메소 단위는 모두 “억”입니다.</p>
       </div>
 
-      {/* 1. 캐시 충전 */}
+      {/* 1. 재화 설정 */}
       <section className="card">
-        <h2>1. 캐시 충전</h2>
-        {/* 구역별 상자: 넓은 화면은 2×2, 좁은 화면은 1열. 입력은 모두 라벨과 한 줄로 둔다 */}
+        <h2>1. 재화 설정</h2>
+        {/* 구역별 상자: 넓은 화면은 2열, 좁은 화면은 1열. 입력은 모두 라벨(왼쪽)과 입력칸(오른쪽)을 한 줄에 두고 칸 위치를 맞춘다 */}
         <div className="subgrid">
-          <div className="subbox" data-tour="card">
-            <h3>카드결제 <small className="muted">월 {pct(CARD_BONUS_RATE)}% (최대 {fmt(CARD_TIER_BONUS_MAX)}캐시) · 이후 {pct(CARD_EXTRA_RATE)}%</small></h3>
+          <div className="subbox input-md" data-tour="card">
+            <h3>카드결제 <HelpButton label="카드결제 충전 캐시 계산 설명 보기" onClick={() => setHelp('card')} /></h3>
             <Field inline label="결제금액" value={f.cardPay} onChange={set('cardPay')} suffix="원" step={10000} />
-            <p className="line">
-              충전 캐시 <strong>{fmt(card.cash)}</strong>
-              <HelpButton label="충전 캐시 계산 설명 보기" onClick={() => setHelp('card')} />
-            </p>
+            <div className="field-row line-row">
+              <span className="field-label-row"><span className="field-label">충전 캐시</span></span>
+              <span className="line-value">
+                <strong>{fmt(card.cash)}</strong>
+              </span>
+            </div>
           </div>
 
-          <div className="subbox" data-tour="gift">
+          <div className="subbox input-sm" data-tour="gift">
             <h3>상품권 구매</h3>
             <div className="field-rows">
-              <Field inline label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" max={GIFT_CASH_MAX} hint={`최대 ${fmt(GIFT_CASH_MAX)}`} />
-              <Field inline label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} max={100} hint="최대 100" />
+              <Field inline label="구매 캐시" value={f.giftCash} onChange={set('giftCash')} suffix="캐시" step={10000} max={GIFT_CASH_MAX} placeholder="최대 60만" />
+              <Field inline label="할인율" value={f.giftDiscount} onChange={set('giftDiscount')} suffix="%" step={0.1} max={100} />
             </div>
-            <p className="line">실제 사용 현금 <strong>{fmt(giftCost)}원</strong></p>
+            <div className="field-row line-row">
+              <span className="field-label-row"><span className="field-label">실제 사용 현금</span></span>
+              <span className="line-value"><strong>{fmt(giftCost)}원</strong></span>
+            </div>
           </div>
 
           {/* 메소 환산 설정: 현금화 시세와 희망 체감 구매가 */}
-          <div className="subbox" data-tour="convert">
-            <h3>환산 설정</h3>
+          <div className="subbox input-xs" data-tour="convert">
+            <h3>환산 설정 <HelpButton label="환산 설정 설명 보기" onClick={() => setHelp('convert')} /></h3>
             <div className="field-rows">
               <Field inline label="메소 시세" value={f.bucketRate} onChange={set('bucketRate')} suffix="원/억" step={50} />
-              <Field
-                inline label="희망 체감 구매가" value={f.desiredPerMeso} onChange={set('desiredPerMeso')} suffix="캐시/억" step={50}
-                help={<HelpButton label="희망 체감 구매가 설명 보기" onClick={() => setHelp('desired')} />}
-              />
+              <Field inline label="희망 체감 구매가" value={f.desiredPerMeso} onChange={set('desiredPerMeso')} suffix="캐시/억" step={50} />
+            </div>
+          </div>
+
+          {/* 메소마켓 시세(최종 결과의 메소마켓 비교)와 보유 크레딧(크레딧 효율) */}
+          <div className="subbox input-lg" data-tour="market-credit">
+            <h3>메소마켓 · 크레딧</h3>
+            <div className="field-rows">
+              <Field inline label="메포 시세" value={f.marketRate} onChange={set('marketRate')} suffix="메포/억" />
+              <Field inline label="보유 크레딧" value={f.credit} onChange={set('credit')} suffix="크레딧" />
             </div>
           </div>
 
           {/* 합계: 이후 모든 계산에 쓰이는 값 (직접 수정 가능) */}
-          <div className="subbox total" data-tour="total">
-            <h3>합계 <small className="muted">이후 계산에 사용됩니다</small></h3>
+          <div className="subbox total input-lg" data-tour="total">
+            <h3>합계 <HelpButton label="합계 안내 보기" onClick={() => setHelp('total')} /></h3>
             <div className="field-rows">
               <Field inline label="총 보유 캐시" value={f.cashManual ?? String(autoCash)} onChange={set('cashManual')} suffix="캐시" />
               <Field inline label="실제 사용 현금" value={f.spentManual ?? String(autoSpent)} onChange={set('spentManual')} suffix="원" />
@@ -477,9 +541,7 @@ export default function MvpCalculatorPage() {
       {/* 3. 크레딧 */}
       <section className="card" data-tour="credit">
         <h2>3. 메이플 크레딧 효율</h2>
-        <div className="row2 narrow">
-          <Field label="보유 메이플 크레딧" value={f.credit} onChange={set('credit')} suffix="크레딧" />
-        </div>
+        <p className="muted small">보유 크레딧 <strong>{fmt(num(f.credit))}</strong> · 1. 재화 설정에서 바꿀 수 있어요.</p>
         <div className="table-wrap">
           <table className="rtable">
             <thead>
@@ -586,15 +648,14 @@ export default function MvpCalculatorPage() {
 
       {/* 5. 최종 결과 */}
       <section className="card result" data-tour="final">
-        <h2>5. 최종 결과</h2>
-        <ItemSelect rows={rows} value={f.selected} onChange={set('selected')} />
+        <div className="title-row sect-title">
+          <h2>5. 최종 결과</h2>
+          <ItemPicker rows={rows} value={f.selected} onChange={set('selected')} />
+        </div>
         <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
 
-        <h3 className="sub">메소마켓으로 환전했을 때</h3>
-        <div className="row2 narrow">
-          <Field label="메소마켓 시세 (1억당 메포)" value={f.marketRate} onChange={set('marketRate')} suffix="메포" />
-        </div>
-        <MarketResult market={market} spent={spent} cash={cash} />
+        <MarketTitle marketRate={f.marketRate} />
+        <MarketResult market={market} spent={spent} cash={cash} emptyMsg={marketMsg} />
       </section>
     </>
   )

@@ -18,9 +18,13 @@ body {
   margin: 0; background: var(--bg); color: var(--text); line-height: 1.45; font-size: 14px;
   font-family: 'NanumSquare', 'Malgun Gothic', system-ui, sans-serif;
 }
-h1 { font-size: 1.25rem; margin: 0 0 2px; }
-h2 { font-size: 1rem; margin: 0 0 10px; }
-h3 { font-size: 0.9rem; margin: 0 0 8px; }
+/* 제목은 메이플스토리체 Bold (src/assets/fonts). 제목 줄 옆의 작은 설명(small)은 본문 글꼴 */
+@font-face { font-family: 'Maplestory'; font-weight: 700; font-display: swap; src: url('../assets/fonts/Maplestory-Bold.ttf') format('truetype'); }
+h1, h2, h3 { font-family: 'Maplestory', 'NanumSquare', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; }
+h3 small { font-family: 'NanumSquare', 'Malgun Gothic', system-ui, sans-serif; font-weight: 400; }
+h1 { font-size: 1.45rem; margin: 0 0 2px; }
+h2 { font-size: 1.2rem; margin: 0 0 10px; }
+h3 { font-size: 1.05rem; margin: 0 0 8px; }
 p { margin: 6px 0; }
 a { color: inherit; text-decoration: none; }
 small, .small { font-size: 0.8rem; }
@@ -132,7 +136,6 @@ small, .small { font-size: 0.8rem; }
   color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
 }
 input.bad { color: var(--loss); border-color: var(--loss); background: color-mix(in srgb, var(--loss) 12%, var(--surface-2)); }
-h3.sub { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 input, select {
   font: inherit; width: 100%; min-width: 0; height: 34px; padding: 4px 8px; background: var(--surface-2);
   color: var(--text); border: 1px solid var(--border); border-radius: 8px;
@@ -261,7 +264,7 @@ tr.best { background: var(--best); }
 .subbox h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 8px; }
 .subbox h3 small { font-weight: 400; }
 .subbox .line { margin: 6px 0 0; display: flex; align-items: center; gap: 4px; }
-.subbox.total { border-color: var(--accent); }
+.subbox.total { border-color: var(--accent); grid-column: 1 / -1; }
 .subbox p.small { margin: 4px 0 0; }
 
 /* 설명 모달 안의 계산 단계 목록 */
@@ -274,22 +277,33 @@ tr.best { background: var(--best); }
 .breakdown li.sum { border-bottom: 0; }
 .breakdown li.sum strong { color: var(--accent); }
 
-/* 라벨과 입력칸을 한 줄에 나란히 두는 입력. 입력칸은 숫자가 들어갈 만큼만 작게 (공간이 모자라면 아래로 내려간다) */
-.field-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 0; }
-.field-row .field-label-row { flex: 0 0 auto; }
-.field-row .field-label { font-size: 0.9rem; color: var(--text); white-space: nowrap; }
-.field-row .numinput { flex: 0 1 auto; gap: 3px; }
+/* 라벨(왼쪽)과 입력칸(오른쪽)을 한 줄에 나란히 두는 입력.
+   격자로 라벨 칸 폭을 모두 같게 해서 입력칸의 왼쪽 선이 가지런하다. 입력칸은 숫자가 들어갈 만큼만 작게 둔다. */
+.field-row { display: grid; grid-template-columns: var(--label-col, 8em) minmax(0, max-content); align-items: center; gap: 4px 10px; margin-bottom: 0; }
+.field-row .field-label-row { min-width: 0; }
+.field-row .field-label { font-size: 0.9rem; line-height: 1.25; color: var(--text); }
+.field-row .numinput { gap: 3px; }
 .field-row .numinput input { width: 6.5em; min-width: 0; height: 30px; padding: 2px 8px; font-size: 0.92rem; }
-.field-row .numinput .step { width: 26px; height: 30px; }
-.field-row .field-hint { font-size: 0.75rem; }
+.field-row .numinput .step { flex: none; width: 26px; height: 30px; }
+.field-row .field-hint { grid-column: 2; font-size: 0.75rem; }
+@media (max-width: 640px) {
+  /* 좁은 화면: 라벨은 한 줄로 두고(칸 폭 고정), 같은 박스 안의 입력칸은 크기와 왼쪽 선이 모두 같다.
+     입력칸 폭은 박스마다 --input-w로 정한다 (자리가 모자라면 줄어들 수 있다) */
+  .field-row { grid-template-columns: var(--label-col-sm, 7.6rem) minmax(0, 1fr); }
+  .field-row .field-label { white-space: nowrap; }
+  .field-row .numinput { gap: 2px; }
+  .field-row .numinput input { flex: 0 1 var(--input-w, 5rem); width: var(--input-w, 5rem); padding: 2px 4px; }
+  .field-row .numinput .step { width: 22px; }
+  .field-row .numinput em { font-size: 0.75rem; }
+  .subbox.input-xs { --input-w: 4.2rem; } /* 환산 설정: 메소 시세 · 희망 체감 구매가 */
+  .subbox.input-sm { --input-w: 5.2rem; } /* 상품권 구매: 구매 캐시 · 할인율 */
+  .subbox.input-md { --input-w: 5rem; }   /* 카드결제: 결제금액 */
+  .subbox.input-lg { --input-w: 5.8rem; } /* 메소마켓 · 크레딧, 합계 */
+}
 
 /* 여러 개의 한 줄 입력을 위아래로 쌓고, 줄 사이에 구분선을 둔다 */
 .field-rows { display: flex; flex-direction: column; }
 .field-rows > .field-row + .field-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
-@media (min-width: 641px) {
-  /* 넓은 화면에서는 라벨 폭을 맞춰 입력칸의 왼쪽 선을 가지런히 한다 */
-  .field-rows > .field-row > .field-label-row { min-width: 9.5em; }
-}
 
 /* 제목 줄 오른쪽의 사용법 보기 버튼 */
 .page-title .title-row { align-items: center; }
@@ -327,10 +341,46 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
 .tour-stop:hover { border-color: var(--accent); color: var(--accent); }
 .tour-progress { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-bottom: 8px; }
 .tour-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
-.tour-card h3 { margin: 0 0 4px; font-size: 1rem; }
+.tour-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .tour-card p { margin: 0 0 10px; font-size: 0.88rem; line-height: 1.5; }
 .tour-actions { display: flex; justify-content: space-between; gap: 8px; }
 .tour-actions .btn { margin-top: 0; min-width: 72px; }
 @media (prefers-reduced-motion: reduce) {
   .tour, .tour-card, .tour-spot { animation-duration: 0.01s; transition-duration: 0.01s; }
 }
+
+/* 카드결제 하단의 충전 캐시: 크게, 줄 간격 넓게 */
+/* 제목 옆 ? 버튼은 제목 글자와 세로 가운데로 */
+.subbox h3 .help-btn { align-self: center; margin-left: 0; }
+
+/* 기준 품목 변경 버튼과 품목 목록 */
+.picker { position: relative; }
+.picker .picker-btn { margin-top: 0; height: 32px; padding: 0 12px; font-size: 0.85rem; white-space: nowrap; }
+.picker-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; margin: 0; padding: 4px; list-style: none;
+  min-width: 250px; max-width: min(92vw, 340px); max-height: 60vh; overflow: auto;
+  background: var(--surface); border: 2px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); animation: fade-in 0.15s ease both;
+}
+.picker-menu button {
+  width: 100%; text-align: left; font: inherit; font-size: 0.88rem; padding: 8px 10px; cursor: pointer;
+  color: var(--text); background: transparent; border: 0; border-radius: 6px;
+}
+.picker-menu button:hover { background: var(--surface-2); }
+.picker-menu button.on { color: var(--accent); font-weight: 700; }
+
+/* "메소마켓으로 환전했을 때" 제목 줄 (오른쪽에 메포 시세) */
+.sub-title { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); align-items: center; }
+.sub-title h3 { margin: 0; }
+
+/* 모달 제목 줄: 제목 / (선택) 추가 요소 / 닫기 */
+.modal-head { gap: 8px; }
+.modal-head .head-extra { margin-left: auto; }
+
+/* 입력칸 줄과 같은 격자를 쓰는 값 줄(충전 캐시, 실제 사용 현금): 숫자가 입력칸의 왼쪽 선에 맞는다 */
+.subbox .line-row { margin-top: 10px; }
+.subbox .line-row .field-label { color: var(--text); }
+.line-value { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; line-height: 2; }
+
+/* 최종 결과의 "결과 이득/손해" 칸: 주황 테두리 */
+.stats > .result-box { border: 1px solid var(--accent); }

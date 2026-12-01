@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { stepValue } from './numInputMath.js'
 
 // 숫자와 소수점 하나만 남긴다.
 function clean(s) {
@@ -59,10 +60,7 @@ export default function NumInput({ value, onChange, step, warn, max, suffix, cla
     onChange(max != null && toNumber(next) > max ? String(max) : next)
   }
 
-  const bump = (dir) => {
-    const next = Math.max(0, Math.round((toNumber(value) + dir * step) * 1e6) / 1e6)
-    onChange(String(next))
-  }
+  const bump = (dir) => onChange(String(stepValue(value, dir, step, max)))
 
 
   return (
