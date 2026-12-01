@@ -198,12 +198,14 @@ export function outsideSearchRange(value, range) {
 }
 
 /**
- * 메소마켓 환전: 보유 캐시를 모두 메소로 바꾼다 (메소마켓 시세 = 1억 메소당 필요한 캐시, 캐시 1 : 현금 1).
- * 환전한 메소를 메소 시세(1억당 원)로 현금화했을 때의 금액과 손익을 계산한다.
+ * 메소마켓 환전: 보유 캐시(메포)를 모두 메소로 바꾸고, 크레딧 판매 메소를 더한다
+ * (메소마켓 시세 = 1억 메소당 필요한 메포, 메포 1 : 캐시 1).
+ * 합친 메소(억)를 메소 시세(1억당 원)로 현금화했을 때의 금액과 손익을 계산한다.
+ * creditMeso: 크레딧 구매 계획의 수수료 후 판매 메소(억). 크레딧이 없으면 0.
  */
-export function marketConversion(cash, marketRate, bucketRate, spent) {
+export function marketConversion(cash, marketRate, bucketRate, spent, creditMeso = 0) {
   if (!(marketRate > 0)) return null
-  const meso = cash / marketRate // 억
+  const meso = cash / marketRate + creditMeso // 억 (크레딧 판매 메소 포함)
   const bucketCash = Math.round(meso * bucketRate)
   return { meso, bucketCash, profit: bucketCash - spent }
 }

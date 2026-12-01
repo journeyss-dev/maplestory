@@ -101,7 +101,7 @@ function MarketResult({ market, spent, cash }) {
   if (!market) return <p className="warn">{NO_PRICE}</p>
   return (
     <div className="stats">
-      <div><span>총 보유 캐시 → 메소</span><strong>{fmtEok(market.meso, 2)}억</strong></div>
+      <div><span>총 보유 메포 → 메소(크레딧 포함)</span><strong>{fmtEok(market.meso, 2)}억</strong></div>
       <div><span>현금화 금액 (메소 시세)</span><strong>{fmt(market.bucketCash)}원</strong></div>
       <div><span>실제 사용 현금</span><strong>{fmt(spent)}원</strong></div>
       <div><span>결과</span><Signed v={market.profit} /></div>
@@ -273,7 +273,7 @@ export default function MvpCalculatorPage() {
       ready: item.unit > 0 && item.cashPrice > 0 && ctx.bucketRate > 0,
     }))
     const { best, chosen, emptyReason } = pickResult(rows, f.selected, ctx.bucketRate)
-    const market = ctx.bucketRate > 0 ? marketConversion(cash, num(f.marketRate), ctx.bucketRate, spent) : null
+    const market = ctx.bucketRate > 0 ? marketConversion(cash, num(f.marketRate), ctx.bucketRate, spent, credit.netMeso) : null
     return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, chosen, emptyReason, market }
   }, [f])
 

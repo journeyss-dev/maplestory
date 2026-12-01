@@ -94,6 +94,11 @@ test('메소마켓 환전: 시세 2,170, 캐시 217,000 → 100억 → 메소 �
   assert.equal(r.bucketCash, 135000)
   assert.equal(r.profit, -65000)
   assert.equal(marketConversion(1000, 0, 1350, 100), null)
+  // 크레딧 판매 메소(10억)가 더해진다: (100 + 10)억 × 1,350 = 148,500원
+  const withCredit = marketConversion(217000, 2170, 1350, 200000, 10)
+  assert.ok(Math.abs(withCredit.meso - 110) < 1e-9)
+  assert.equal(withCredit.bucketCash, 148500)
+  assert.equal(withCredit.profit, -51500)
 })
 
 test('크레딧 계획: 가격·시세 미입력 품목은 제외', () => {
