@@ -140,37 +140,69 @@ function MarketResult({ market, spent, emptyMsg }) {
   )
 }
 
+// 목록이 말려 올라가며 닫히는 시간. styles/index.css의 .picker-menu transition 시간(0.2s)과 맞춘다
+const PICKER_ANIM_MS = 200
+
 // 기준 품목 변경: 버튼을 누르면 아래에 품목 목록이 열리고, 하나를 고르면 바로 적용된다 (최종 결과 섹션과 모달에서 함께 사용)
 function ItemPicker({ rows, value, onChange }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false) // 목록이 DOM에 있는지 (닫히는 중에도 true)
+  const [closing, setClosing] = useState(false) // 말려 올라가는 중인지
+  const closeTimer = useRef(null)
   const boxRef = useRef(null)
+  const buttonRef = useRef(null)
   const options = [{ key: 'best', label: '최고 효율 품목' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
 
-  // 목록이 열려 있는 동안: 바깥을 누르면 닫고, Esc는 모달 안에서도 목록만 닫는다
+  // 바로 없애지 않고 닫힘 애니메이션이 끝난 뒤 목록을 없앤다
+  const close = () => {
+    setClosing(true)
+    clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => { setOpen(false); setClosing(false) }, PICKER_ANIM_MS)
+  }
+  // 항목 선택·Esc로 닫을 때는 키보드 포커스가 사라지지 않게 "기준 품목 변경" 버튼으로 돌려준다
+  const closeAndRefocus = () => {
+    buttonRef.current?.focus({ preventScroll: true }) // 화면은 보던 위치 그대로
+    close()
+  }
+  // 닫히는 중에 다시 누르면 예약을 취소하고 다시 연다
+  const toggle = () => {
+    if (open && !closing) { close(); return }
+    clearTimeout(closeTimer.current)
+    setClosing(false)
+    setOpen(true)
+  }
+  // 목록이 통째로 사라질 때(모달이 닫히는 등) 남은 타이머를 정리한다
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
+
+  // 목록이 있는 동안: 바깥을 누르면 닫고, Esc는 모달 안에서도 목록만 닫는다.
+  // 닫히는 중의 Esc도 여기서 삼켜서, 빠르게 두 번 눌러도 뒤의 모달이 닫히지 않게 한다
   useEffect(() => {
     if (!open) return undefined
-    const onPointer = (e) => { if (!boxRef.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    const onPointer = (e) => { if (!closing && !boxRef.current?.contains(e.target)) close() }
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      if (!closing) closeAndRefocus()
+    }
     document.addEventListener('mousedown', onPointer)
     document.addEventListener('keydown', onKey, true) // 캡처 단계에서 가로채야 모달의 Esc 닫기보다 먼저 처리된다
     return () => {
       document.removeEventListener('mousedown', onPointer)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [open])
+  }, [open, closing])
 
   return (
     <div className="picker" ref={boxRef}>
-      <button type="button" className="btn picker-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={buttonRef} type="button" className="btn picker-btn" aria-haspopup="listbox" aria-expanded={open && !closing} onClick={toggle}>
         기준 품목 변경
       </button>
       {open && (
-        <ul className="picker-menu" role="listbox" aria-label="기준 품목">
+        <ul className={`picker-menu${closing ? ' closing' : ''}`} role="listbox" aria-label="기준 품목">
           {options.map((o) => (
             <li key={o.key}>
               <button
                 type="button" role="option" aria-selected={value === o.key} className={value === o.key ? 'on' : ''}
-                onClick={() => { onChange(o.key); setOpen(false) }}
+                onClick={() => { if (closing) return; onChange(o.key); closeAndRefocus() }} // 사라지는 중의 Enter는 무시
               >
                 {o.label}
               </button>

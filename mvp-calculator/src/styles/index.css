@@ -364,11 +364,19 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; margin: 0; padding: 4px; list-style: none;
   min-width: 250px; max-width: min(92vw, 340px); max-height: 60vh; overflow: auto;
   background: var(--surface); border: 2px solid var(--accent); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); animation: fade-in 0.15s ease both;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  clip-path: inset(-30px -30px -40px -30px); /* 다 펼친 상태. 음수 값은 그림자가 잘리지 않게 하는 여유 */
+  transition: clip-path 0.2s ease-out;
 }
 .picker-menu button {
   width: 100%; text-align: left; font: inherit; font-size: 0.88rem; padding: 8px 10px; cursor: pointer;
   color: var(--text); background: transparent; border: 0; border-radius: 6px;
+}
+/* 두루마리처럼 위에서 아래로 펼치고, 아래에서 위로 말아 올린다. 전환(transition)이라 닫히는 중에 다시 열면 그 위치에서 이어진다 */
+@starting-style { .picker-menu { clip-path: inset(0 0 100% 0); } }
+.picker-menu.closing { clip-path: inset(0 0 100% 0); transition-timing-function: ease-in; pointer-events: none; } /* PICKER_ANIM_MS(0.2s)와 맞춘다 */
+@media (prefers-reduced-motion: reduce) {
+  .picker-menu { transition-duration: 0.01s; }
 }
 .picker-menu li + li { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--border); } /* 항목 사이 구분선 */
 .picker-menu button:hover { background: var(--surface-2); }
