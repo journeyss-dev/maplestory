@@ -1,7 +1,6 @@
 // MVP 계산기 순수 계산 로직 (React 비의존). 금액 단위: 원 / 캐시 / 크레딧, 메소는 "억" 단위.
 
 export const CARD_BONUS_RATE = 0.07 // 카드결제 7% 추가 충전율 (월 한도 CARD_TIER_BONUS_MAX까지)
-export const CARD_TIER_LIMIT = 720000 // 7% 구간의 결제금액 상한(원). 실제로는 아래 월 한도가 먼저 걸린다
 export const CARD_TIER_BONUS_MAX = 50000 // 7% 추가 충전(적립)의 월 한도(넥슨캐시)
 export const CARD_EXTRA_RATE = 0.012 // 7% 구간을 넘은 결제분의 추가 충전율
 export const GIFT_CASH_MAX = 600000 // 상품권으로 구매할 수 있는 최대 캐시
@@ -23,8 +22,8 @@ export const num = (v) => {
  */
 export function cardCharge(pay) {
   const paid = Math.max(0, Math.floor(num(pay)))
-  // 7% 구간의 결제금액: 월 한도(50,000캐시)에 도달하는 금액과 구간 상한 중 작은 쪽
-  const tierPay = Math.min(paid, CARD_TIER_LIMIT, CARD_TIER_BONUS_MAX / CARD_BONUS_RATE)
+  // 7% 구간의 결제금액: 월 한도(50,000캐시)에 도달하는 금액까지
+  const tierPay = Math.min(paid, CARD_TIER_BONUS_MAX / CARD_BONUS_RATE)
   const over = paid - tierPay // 1.2%가 적용되는 결제분
   const tierBonus = tierPay * CARD_BONUS_RATE
   const overBonus = over * CARD_EXTRA_RATE
@@ -61,33 +60,47 @@ export function pickPrice(price, basis) {
 export const netOf = (unit) => unit * (1 - MESO_SELL_FEE)
 
 const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b))
-const DP_LIMIT = 2_000_000 // 동적계획법 상태 수 상한 (초과하면 효율 순 탐욕법으로 대체)
+const DP_LIMIT = 2_000_000 // 동적계획법 상태 수 상한
 
 /**
  * 구매 계획: 가진 재화(크레딧 또는 캐시)로 살 수 있는 조합 중 수수료 후 총 판매 메소가 최대가 되는 조합.
  * (무제한 배낭 문제 — 가격들의 최대공약수 단위로 동적계획법을 푼다.)
  * best는 효율(수수료 후 메소 ÷ 가격)이 가장 좋은 아이템으로 표시용이다.
+ * 예산이 아주 크면 best를 먼저 사 두고 나머지만 동적계획법으로 푼다. 이렇게 해도 최적임이 보장되지 않는
+ * 경우(가격들이 서로 나누어떨어지지 않는 큰 값)에는 exact가 false다.
  * items: [{ key, name, price(재화, 정수), unit(억) }] / budget: 가진 재화
- * 반환: { best, plan: [{ ..., count, spent(쓴 재화), netMeso }], leftover, netMeso }
+ * 반환: { best, plan: [{ ..., count, spent(쓴 재화), netMeso }], leftover, netMeso, exact(총 메소 최대가 보장되는지) }
  */
 export function planPurchase(items, budget) {
-  const total = Math.max(0, Math.floor(num(budget)))
+  // 정수 계산이 정확한 범위로 제한한다 (그보다 큰 값은 부동소수점 오차로 음수 크기의 배열이 만들어진다)
+  const total = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(num(budget))))
+  // 가격은 정수로 맞춘 뒤 거른다. 반올림해 0이 되는 가격이 남으면 계산이 끝나지 않는다
   const usable = items
+    .map((i) => ({ ...i, price: Math.round(i.price) }))
     .filter((i) => i.price > 0 && i.unit > 0)
-    .map((i) => ({ ...i, price: Math.round(i.price), efficiency: netOf(i.unit) / i.price })) // 억/재화 1
+    // 효율(억/재화 1)은 계산에 쓰는 반올림한 가격으로 구한다. 아래 prebuy는 0번이 정말 효율 1위여야 맞다
+    .map((i) => ({ ...i, efficiency: netOf(i.unit) / i.price }))
     .sort((a, b) => b.efficiency - a.efficiency)
-  if (usable.length === 0) return { best: null, plan: [], leftover: total, netMeso: 0 }
+  if (usable.length === 0) return { best: null, plan: [], leftover: total, netMeso: 0, exact: true }
 
   const counts = usable.map(() => 0)
   const g = usable.reduce((acc, i) => gcd(acc, i.price), usable[0].price)
   const cap = Math.floor(total / g)
 
-  if (cap <= DP_LIMIT) {
-    const w = usable.map((i) => i.price / g)
+  const w = usable.map((i) => i.price / g)
+  // 효율 1위(0번)가 아닌 품목을 w[0]개 이상 사는 조합은 그중 일부를 1위로 바꿔도 손해가 없다.
+  // 따라서 1위가 아닌 품목에 쓰는 양은 bound보다 작고, 그 이상의 예산은 1위로 먼저 채워도 최적이다.
+  const bound = w[0] * (Math.max(...w) + 1)
+  const range = Math.min(bound, DP_LIMIT)
+  const prebuy = cap > range ? Math.floor((cap - range) / w[0]) : 0
+  const rest = cap - prebuy * w[0] // 동적계획법으로 풀 양
+  let exact = prebuy === 0 || bound <= DP_LIMIT
+
+  if (rest <= DP_LIMIT * 2) {
     const v = usable.map((i) => netOf(i.unit))
-    const dp = new Float64Array(cap + 1) // dp[c]: 용량 c 이하로 얻는 최대 메소
-    const pick = new Int16Array(cap + 1).fill(-1)
-    for (let c = 1; c <= cap; c++) {
+    const dp = new Float64Array(rest + 1) // dp[c]: 용량 c 이하로 얻는 최대 메소
+    const pick = new Int16Array(rest + 1).fill(-1)
+    for (let c = 1; c <= rest; c++) {
       dp[c] = dp[c - 1] // 이 용량을 다 쓰지 않는 경우
       for (let k = 0; k < usable.length; k++) {
         if (w[k] <= c) {
@@ -97,13 +110,16 @@ export function planPurchase(items, budget) {
       }
     }
     // 복원: pick이 -1이면 한 칸 줄인 상태와 같다
-    let c = cap
+    let c = rest
     while (c > 0) {
       if (pick[c] === -1) { c -= 1; continue }
       counts[pick[c]] += 1
       c -= w[pick[c]]
     }
+    counts[0] += prebuy
   } else {
+    // 가격 자체가 너무 커서 표를 만들 수 없는 경우: 효율 순으로 채우는 근사값
+    exact = false
     let remaining = total
     usable.forEach((it, k) => {
       counts[k] = Math.floor(remaining / it.price)
@@ -120,12 +136,42 @@ export function planPurchase(items, budget) {
     plan,
     leftover: total - spentTotal,
     netMeso: plan.reduce((s, p) => s + p.netMeso, 0),
+    exact,
   }
 }
 
 /**
- * 체감 구매가(캐시/억) = 캐시 가격 ÷ 현재 최저가(억): 메소 1억을 사는 데 드는 캐시.
- * 캐시 가격이나 최저가가 비어 있거나 0이면 계산할 수 없어 null.
+ * "합계"의 총 보유 캐시와 실제 사용 현금. 직접 입력한 값(cashManual/spentManual)이 있으면 자동 계산 대신 그 값을 쓴다.
+ * 반환: { cash(정수 캐시), spent(원) }
+ */
+export function resolveTotals({ cashManual, spentManual }, autoCash, autoSpent) {
+  return {
+    cash: cashManual != null ? Math.max(0, Math.floor(num(cashManual))) : autoCash,
+    spent: spentManual != null ? Math.max(0, Math.round(num(spentManual))) : autoSpent,
+  }
+}
+
+/**
+ * "총 판매 메소 최대 조합"을 품목 한 줄처럼 만든다 (5. 최종 결과에서 고를 수 있게).
+ * cashItems: [{ cashPrice, unit }] 캐시 품목 / plan: planPurchase 결과 / ctx: { spent, bucketRate, creditMeso }
+ * 아무것도 살 수 없으면 결과 대신 안내가 나오도록 needsPurchase를 둔다. perMeso 0이라 자동(최고 효율) 선택 대상은 아니다.
+ */
+export function evaluateCombo(cashItems, plan, { spent, bucketRate, creditMeso = 0 }) {
+  const hasSellPrice = cashItems.some((i) => i.unit > 0)
+  const hasPricedItem = cashItems.some((i) => i.unit > 0 && i.cashPrice > 0)
+  const totalMeso = plan.netMeso + creditMeso // 크레딧 판매 메소 포함
+  const bucketCash = Math.round(totalMeso * bucketRate)
+  return {
+    item: { key: 'combo', unit: hasSellPrice ? 1 : 0 },
+    ev: { count: plan.plan.reduce((sum, x) => sum + x.count, 0), perMeso: 0, totalMeso, bucketCash, profit: bucketCash - spent },
+    ready: hasPricedItem && bucketRate > 0,
+    needsPurchase: true,
+  }
+}
+
+/**
+ * 체감 구매가(캐시/억) = 캐시 가격 ÷ 판매가격(억): 메소 1억을 사는 데 드는 캐시.
+ * 캐시 가격이나 판매가격이 비어 있거나 0이면 계산할 수 없어 null.
  */
 export function perceivedPrice(cashPrice, unit) {
   const price = num(cashPrice)
@@ -173,6 +219,8 @@ export function pickResult(rows, selected, bucketRate) {
   // 선택한 품목이 있으면 그 품목만 보여준다. 계산할 수 없으면 다른 품목으로 대신하지 않고 이유를 알린다.
   const target = selected === 'best' ? null : rows.find((x) => x.item.key === selected)
   if (target) {
+    // 조합처럼 "산 것이 있어야" 의미가 있는 항목은 0개면 안내를 보여준다
+    if (target.ready && target.needsPurchase && target.ev.count === 0) return { best, chosen: null, emptyReason: 'cash' }
     if (target.ready) return { best, chosen: target, emptyReason: null }
     return { best, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
   }
@@ -231,7 +279,7 @@ export function recommendedPriceInput(cashPrice, desiredPerMeso) {
 }
 
 /**
- * "권장 판매가로 설정": 현재 최저가(min)를 각 품목의 권장 판매가로 채운 새 prices와 customItems를 돌려준다.
+ * "권장 판매가로 설정": 판매가격(min)을 각 품목의 권장 판매가로 채운 새 prices와 customItems를 돌려준다.
  * - cashItems: 시세 표의 기본 품목 [{ key, cashPrice }] — 캐시 가격으로 계산
  * - creditItems: 크레딧 표 품목 [{ key, creditPrice, shared }] — 크레딧 가격으로 계산.
  *   shared 품목(로얄스타일·원더베리 낱개)은 시세 표 쪽에서 같은 key로 이미 채우므로 건너뛴다.
@@ -282,7 +330,7 @@ export function outsideSearchRange(value, range) {
 
 /**
  * 메소마켓 환전: 보유 캐시(메포)를 모두 메소로 바꾸고, 크레딧 판매 메소를 더한다
- * (메소마켓 시세 = 1억 메소당 필요한 메포, 메포 1 : 캐시 1).
+ * (메포 시세 = 1억 메소당 필요한 메포, 메포 1 : 캐시 1).
  * 합친 메소(억)를 메소 시세(1억당 원)로 현금화했을 때의 금액과 손익을 계산한다.
  * creditMeso: 크레딧 구매 계획의 수수료 후 판매 메소(억). 크레딧이 없으면 0.
  */

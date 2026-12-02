@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planPurchase, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient, rankByEfficiency } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planPurchase, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient, rankByEfficiency, resolveTotals, evaluateCombo } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -266,4 +266,64 @@ test('구매 계획(캐시): 남는 재화가 있어도 총 판매 메소가 큰
   const r = planPurchase([item('five', 5, 10), item('three', 3, 1)], 11)
   assert.deepEqual(r.plan.map((p) => [p.key, p.count, p.spent]), [['five', 2, 10]])
   assert.equal(r.leftover, 1)
+})
+
+test('구매 계획: 반올림하면 0인 가격은 제외하고 끝난다 (예전에는 무한 반복)', () => {
+  const item = (key, price, unit) => ({ key, name: key, price, unit })
+  const mixed = planPurchase([item('a', 2200, 1.2), item('tiny', 0.4, 1)], 4400)
+  assert.deepEqual(mixed.plan.map((p) => [p.key, p.count]), [['a', 2]])
+  assert.deepEqual(planPurchase([item('tiny', 0.4, 1)], 100), { best: null, plan: [], leftover: 100, netMeso: 0, exact: true })
+})
+
+test('구매 계획: 아주 큰 예산도 총 판매 메소가 최대 (완전 탐색과 비교)', () => {
+  const item = (key, price, unit) => ({ key, name: key, price, unit })
+  const budget = 50_000_001
+  const r = planPurchase([item('a', 11, 11.5), item('b', 27, 27)], budget)
+  let bruteBest = 0
+  for (let b = 0; b * 27 <= budget; b++) bruteBest = Math.max(bruteBest, b * 27 + Math.floor((budget - b * 27) / 11) * 11.5)
+  assert.ok(Math.abs(r.netMeso - bruteBest * 0.97) < 1e-3)
+  assert.equal(r.exact, true)
+})
+
+test('구매 계획: 큰 가격끼리도 상한을 조금 넘는 예산은 최적, 보장할 수 없으면 exact=false', () => {
+  const items = [{ key: 'x', name: 'x', price: 1500001, unit: 3 }, { key: 'y', name: 'y', price: 1000001, unit: 1.9 }]
+  const near = planPurchase(items, 2000002)
+  assert.deepEqual(near.plan.map((p) => [p.key, p.count]), [['y', 2]])
+  assert.equal(near.exact, true)
+  assert.equal(planPurchase(items, 10_000_000).exact, false)
+})
+
+test('합계: 직접 입력한 값이 있으면 그 값, 없으면 자동 값', () => {
+  assert.deepEqual(resolveTotals({ cashManual: null, spentManual: null }, 100, 90), { cash: 100, spent: 90 })
+  assert.deepEqual(resolveTotals({ cashManual: '1,000.9', spentManual: '' }, 100, 90), { cash: 1000, spent: 0 })
+})
+
+test('조합 결과: 크레딧 메소를 더해 손익을 계산하고, 살 수 있는 것이 없으면 안내 대상', () => {
+  const items = [{ cashPrice: 2200, unit: 1 }]
+  const plan = { plan: [{ count: 2 }], netMeso: 1.94 }
+  const row = evaluateCombo(items, plan, { spent: 5000, bucketRate: 1000, creditMeso: 1 })
+  assert.equal(row.ev.bucketCash, 2940)
+  assert.equal(row.ev.profit, -2060)
+  assert.equal(pickResult([row], 'combo', 1000).chosen, row)
+  const none = evaluateCombo(items, { plan: [], netMeso: 0 }, { spent: 5000, bucketRate: 1000 })
+  assert.equal(pickResult([none], 'combo', 1000).chosen, null)
+  assert.equal(pickResult([none], 'combo', 1000).emptyReason, 'cash')
+  // 판매가격이 없으면 'unit', 캐시 가격이 없으면 'setup'
+  const noSell = evaluateCombo([{ cashPrice: 2200, unit: 0 }], { plan: [], netMeso: 0 }, { spent: 0, bucketRate: 1000 })
+  assert.equal(pickResult([noSell], 'combo', 1000).emptyReason, 'unit')
+  const noCash = evaluateCombo([{ cashPrice: 0, unit: 1 }], { plan: [], netMeso: 0 }, { spent: 0, bucketRate: 1000 })
+  assert.equal(pickResult([noCash], 'combo', 1000).emptyReason, 'setup')
+})
+
+test('구매 계획: 터무니없이 큰 예산에도 예외 없이 남는 값이 음수가 아니다', () => {
+  const items = [2200, 5400, 54000].map((price, i) => ({ key: String(i), name: String(i), price, unit: 1 + i }))
+  for (const budget of [2e24, 5e24, 8999999999999999999, Number.MAX_VALUE]) {
+    const r = planPurchase(items, budget)
+    assert.ok(r.leftover >= 0 && Number.isFinite(r.netMeso))
+  }
+})
+
+test('구매 계획: 소수 가격이 들어와도 반올림한 가격 기준으로 최대를 고른다', () => {
+  const r = planPurchase([{ key: 'a', name: 'a', price: 8.9, unit: 14.5 }, { key: 'b', name: 'b', price: 8, unit: 13 }], 298)
+  assert.ok(Math.abs(r.netMeso - 469.48) < 1e-6)
 })

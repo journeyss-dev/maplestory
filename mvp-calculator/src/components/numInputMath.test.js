@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { stepValue } from './numInputMath.js'
+import { stepValue, cleanNumberText } from './numInputMath.js'
 
 test('−/+: 단위만큼 바뀌고 비어 있으면 0에서 시작한다', () => {
   assert.equal(stepValue('720000', 1, 10000), 730000)
@@ -22,4 +22,18 @@ test('−/+: 최댓값을 넘지 않는다 (구매 캐시 600,000, 할인율 100
 test('−/+: 소수 단위도 부동소수점 오차 없이 계산한다', () => {
   assert.equal(stepValue('5.9', 1, 0.1), 6)
   assert.equal(stepValue('0.3', 1, 0.1), 0.4) // 0.1 + 0.2 같은 오차가 생기지 않는다
+})
+
+test('입력 정리: 숫자와 소수점 하나만, 소수점으로 시작하면 0을 붙인다', () => {
+  assert.equal(cleanNumberText('.'), '0.')
+  assert.equal(cleanNumberText('.5'), '0.5')
+  assert.equal(cleanNumberText('1,234.5'), '1234.5')
+  assert.equal(cleanNumberText('1.2.3'), '1.23')
+  assert.equal(cleanNumberText('abc'), '')
+})
+
+test('입력 정리(정수 칸): 소수점부터 뒤는 버린다', () => {
+  assert.equal(cleanNumberText('1.5', true), '1')
+  assert.equal(cleanNumberText('.5', true), '')
+  assert.equal(cleanNumberText('5,400', true), '5400')
 })

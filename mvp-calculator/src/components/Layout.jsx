@@ -32,11 +32,18 @@ export default function Layout() {
   const [lastPath, setLastPath] = useState(pathname)
   if (lastPath !== pathname) { setLastPath(pathname); setOpen(false) } // 이동하면 모바일 메뉴 닫기
 
+  // 메뉴가 열려 있는 동안: Esc를 누르거나 서랍 밖(헤더 버튼 포함)을 누르면 닫는다.
+  // 헤더는 배경 막보다 위에 있고 페이지가 넣은 버튼은 portal이라, DOM 이벤트로 직접 확인한다
   useEffect(() => {
     if (!open) return undefined
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    const onClick = (e) => { if (!e.target.closest('#site-nav')) setOpen(false) }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    document.addEventListener('click', onClick, true)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('click', onClick, true)
+    }
   }, [open])
 
   return (
@@ -58,9 +65,10 @@ export default function Layout() {
               </svg>
             </button>
           </div>
-          <NavLink to="/" end>홈</NavLink>
+          {/* 지금 보는 페이지를 누르면 주소가 안 바뀌므로 여기서도 메뉴를 닫는다 */}
+          <NavLink to="/" end onClick={() => setOpen(false)}>홈</NavLink>
           {TOOLS.map((t) => (
-            <NavLink key={t.path} to={t.path}>{t.title}</NavLink>
+            <NavLink key={t.path} to={t.path} onClick={() => setOpen(false)}>{t.title}</NavLink>
           ))}
         </nav>
         <div className="header-actions" ref={setHeaderSlot} />

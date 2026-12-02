@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { tourScrollTop } from './tourMath.js'
 import Marked from './Marked.jsx'
+import { useFocusTrap } from '../hooks/useFocusTrap.js'
 
 const TOUR_ANIM_MS = 250 // 닫힐 때 페이드 아웃이 끝나길 기다리는 시간 (styles/index.css의 tour 애니메이션과 맞춘다)
 const SPOT_PAD = 8 // 강조 상자가 대상보다 바깥으로 나오는 여백(px)
@@ -28,6 +29,8 @@ export default function Tour({ steps, onClose }) {
   const [spot, setSpot] = useState(initialSpot)
   const cardRef = useRef(null)
   const closeTimer = useRef(null)
+  const rootRef = useRef(null)
+  useFocusTrap(rootRef) // Tab으로 뒤의 화면을 조작하지 못하게
   const step = steps[index]
   const isLast = index === steps.length - 1
 
@@ -92,7 +95,7 @@ export default function Tour({ steps, onClose }) {
   }, [step])
 
   return createPortal(
-    <div className={`tour${closing ? ' closing' : ''}`} role="dialog" aria-label="사용법 안내">
+    <div ref={rootRef} className={`tour${closing ? ' closing' : ''}`} role="dialog" aria-modal="true" aria-label="사용법 안내">
       <div className="tour-block" /> {/* 아래 화면 클릭을 막는 투명 막 */}
       <div className={`tour-dim${spot.visible ? ' off' : ''}`} />
       <div
