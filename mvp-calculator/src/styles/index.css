@@ -80,7 +80,6 @@ small, .small { font-size: 0.8rem; }
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .modal-head h2 { margin: 0; }
-.badge.second { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 .hl-item {
   display: inline-block; padding: 1px 10px; border-radius: 999px; font-weight: 800;
   background: var(--accent); color: var(--accent-text);
@@ -243,6 +242,12 @@ tr.best { background: var(--best); }
   .rtable td > input.name-input { width: 100%; }
   .rtable td.act { width: auto; justify-content: flex-end; }
   .rtable td.act:empty { display: none; }
+  /* 순위 표(손익 계산): 카드 제목 줄에 순위와 품목 이름을 나란히 둔다 */
+  .rtable.ranked tr { display: flex; flex-wrap: wrap; }
+  .rtable.ranked td { width: 100%; }
+  .rtable.ranked td.rank { width: auto; padding-right: 8px; color: var(--accent); }
+  .rtable.ranked td.rank-name { flex: 1; width: auto; justify-content: flex-start; font-weight: 700; padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+  .rtable.ranked td.rank-name::before { content: none; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
 
@@ -365,6 +370,7 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
   width: 100%; text-align: left; font: inherit; font-size: 0.88rem; padding: 8px 10px; cursor: pointer;
   color: var(--text); background: transparent; border: 0; border-radius: 6px;
 }
+.picker-menu li + li { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--border); } /* 항목 사이 구분선 */
 .picker-menu button:hover { background: var(--surface-2); }
 .picker-menu button.on { color: var(--accent); font-weight: 700; }
 
@@ -391,3 +397,9 @@ body.tour-open .content { padding-bottom: 320px; } /* 안내 중에는 맨 아�
 
 /* 설명 문구 안에서 섹션·박스 제목을 가리키는 부분: 주황색 */
 .ref { color: var(--accent); }
+
+/* 순위 표(넓은 화면): 품목 이름은 둘째 열이어도 왼쪽 정렬, 순위 열은 좁게 */
+@media (min-width: 641px) {
+  .rtable.ranked th:nth-child(2), .rtable.ranked td.rank-name { text-align: left; }
+  .rtable.ranked th:first-child, .rtable.ranked td.rank { width: 3.5em; }
+}

@@ -7,7 +7,7 @@ import Modal from '../../components/Modal.jsx'
 import Tour from '../../components/Tour.jsx'
 import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice, pickMostEfficient, profitRate,
+  num, cardCharge, giftCardCost, pickPrice, planPurchase, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice, pickMostEfficient, rankByEfficiency, profitRate,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
@@ -35,22 +35,30 @@ const DEFAULTS = {
   credit: '',
   prices: DEFAULT_PRICES,
   customItems: [], // { id, name, cashPrice, min, avg }
-  selected: 'best',
+  selected: 'combo', // 5. 최종 결과의 기준: 총 판매 메소 최대 조합. 'best'(최고 효율 자동)나 품목 key도 된다
   cashManual: null, // 총 보유 캐시 직접 입력값 (null이면 카드결제+상품권으로 자동 계산)
   spentManual: null, // 실제 사용 현금 직접 입력값 (null이면 자동 계산)
 }
 
-const STORAGE_KEY = 'mvp-calculator:v8'
+const STORAGE_KEY = 'mvp-calculator:v9'
 
-// 이전 버전(v7, v6, v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
+// 최종 결과 기준의 예전 기본값 'best'는 새 기본값으로 바꾼다. 고른 품목은 그대로 둔다
+const upgradeSelected = (selected) => (!selected || selected === 'best' ? DEFAULTS.selected : selected)
+
+// v8 저장값은 최종 결과 기준만 바꿔 가져오고, 그보다 이전(v7, v6, v5, v4, v3) 저장값이 있으면 입력값은 그대로 가져오되, 이전 기본값만 새 기본값으로 바꿔서 이어 쓴다.
 //  - 시세 "0"(v3까지의 기본값) → 빈 값
 //  - 카드결제 "700000"(v4까지의 기본값) → 720000
 //  - 메소마켓 시세 빈 값(v5까지의 기본값) → 2000
 //  - 희망 체감 구매가 빈 값(v6까지의 기본값) → 2000
 //  - 구매 캐시 "0"(v7까지의 기본값) → 빈 값
+//  - 최종 결과 기준 'best'(v8까지의 기본값) → 'combo'
 function migrateFromPrevious() {
   try {
     if (localStorage.getItem(STORAGE_KEY) !== null) return null
+    const v8 = JSON.parse(localStorage.getItem('mvp-calculator:v8'))
+    if (v8 && typeof v8 === 'object') {
+      return { ...DEFAULTS, ...v8, selected: upgradeSelected(v8.selected), prices: { ...DEFAULTS.prices, ...v8.prices } }
+    }
     const old = JSON.parse(
       localStorage.getItem('mvp-calculator:v7') ?? localStorage.getItem('mvp-calculator:v6') ?? localStorage.getItem('mvp-calculator:v5')
         ?? localStorage.getItem('mvp-calculator:v4') ?? localStorage.getItem('mvp-calculator:v3'),
@@ -65,7 +73,7 @@ function migrateFromPrevious() {
     const marketRate = old.marketRate ? old.marketRate : DEFAULTS.marketRate
     const desiredPerMeso = old.desiredPerMeso ? old.desiredPerMeso : DEFAULTS.desiredPerMeso
     const giftCash = old.giftCash === '0' ? DEFAULTS.giftCash : old.giftCash
-    return { ...DEFAULTS, ...old, cardPay, marketRate, desiredPerMeso, giftCash, prices: { ...DEFAULTS.prices, ...prices }, customItems }
+    return { ...DEFAULTS, ...old, cardPay, marketRate, desiredPerMeso, giftCash, selected: upgradeSelected(old.selected), prices: { ...DEFAULTS.prices, ...prices }, customItems }
   } catch {
     return null
   }
@@ -117,7 +125,8 @@ function ItemResult({ chosen, spent, emptyMsg }) {
     <>
       <p className="small">
         <span className="muted">기준 품목</span> <span className="hl-item">{chosen.item.label}</span>
-        <span className="muted"> {fmt(chosen.ev.count)}개 구매 + 크레딧 판매 포함</span>
+        {/* 조합은 품목이 여럿이라 구매 개수를 적지 않는다 */}
+        <span className="muted">{chosen.item.key === 'combo' ? '' : ` ${fmt(chosen.ev.count)}개 구매`} + 크레딧 판매 포함</span>
       </p>
       <ResultStats spent={spent} bucketCash={chosen.ev.bucketCash} profit={chosen.ev.profit} />
     </>
@@ -135,8 +144,7 @@ function MarketResult({ market, spent, emptyMsg }) {
 function ItemPicker({ rows, value, onChange }) {
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
-  const options = [{ key: 'best', label: '최고 효율 품목 (자동)' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
-  const current = options.some((o) => o.key === value) ? value : 'best' // 없어진 품목을 가리키면 자동으로 본다
+  const options = [{ key: 'best', label: '최고 효율 품목' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
 
   // 목록이 열려 있는 동안: 바깥을 누르면 닫고, Esc는 모달 안에서도 목록만 닫는다
   useEffect(() => {
@@ -161,7 +169,7 @@ function ItemPicker({ rows, value, onChange }) {
           {options.map((o) => (
             <li key={o.key}>
               <button
-                type="button" role="option" aria-selected={current === o.key} className={current === o.key ? 'on' : ''}
+                type="button" role="option" aria-selected={value === o.key} className={value === o.key ? 'on' : ''}
                 onClick={() => { onChange(o.key); setOpen(false) }}
               >
                 {o.label}
@@ -267,8 +275,9 @@ function ProfitHelp() {
       </ul>
       <p className="muted small">
         남는 캐시는 계산에 넣지 않습니다. 판매 수수료 {pct(MESO_SELL_FEE)}%는 경매장 판매 시 빠지는 금액입니다.
-        체감 구매가가 가장 낮은 품목에는 <strong>최고</strong>, 현금화 금액이 가장 큰 품목이 그와 다르면 <strong>2번째</strong> 표시가 붙습니다.
-        <span className="ref">5. 최종 결과</span>의 기본 기준 품목은 <strong>최고</strong> 품목입니다.
+        표는 체감 구매가가 낮은 순서로 정렬되고 1위부터 순위가 붙습니다. 판매가격을 입력하지 않은 품목은 표에서 빠지고, 살 수 없거나 계산할 수 없는 품목은 순위 없이 아래에 놓입니다.
+        표 아래 <strong>구매 계획</strong>은 보유 캐시로 총 판매 메소가 가장 커지는 조합입니다.
+        <span className="ref">5. 최종 결과</span>의 기본 기준은 아래 구매 계획(총 판매 메소 최대 조합)입니다.
         판매가격이 비어 있는 품목은 계산할 수 없어 안내 문구가 나옵니다.
       </p>
     </>
@@ -353,7 +362,7 @@ export default function MvpCalculatorPage() {
     setForm({ ...f, prices, customItems })
   }
   const removeCustom = (id) =>
-    setForm({ ...f, selected: f.selected === id ? 'best' : f.selected, customItems: f.customItems.filter((c) => c.id !== id) })
+    setForm({ ...f, selected: f.selected === id ? DEFAULTS.selected : f.selected, customItems: f.customItems.filter((c) => c.id !== id) })
 
   // 시세 새로고침: 메이플옥션 API가 제공되면 등록된 모든 품목을 검색해 시세를 갱신한다.
   const refreshPrices = async () => {
@@ -392,7 +401,7 @@ export default function MvpCalculatorPage() {
     const creditList = CREDIT_ITEMS.map((i) => ({
       key: i.key, name: i.name, price: i.creditPrice, unit: pickPrice(f.prices[i.key], f.basis),
     }))
-    const credit = planCredit(creditList, f.credit)
+    const credit = planPurchase(creditList, f.credit)
 
     // 캐시 상품별 결과 (크레딧 판매 메소 포함, 남는 캐시 무시)
     const ctx = { cash, spent, bucketRate: num(f.bucketRate), creditMeso: credit.netMeso }
@@ -410,14 +419,27 @@ export default function MvpCalculatorPage() {
       ev: evaluateCashItem(item, item.unit, ctx),
       ready: item.unit > 0 && item.cashPrice > 0 && ctx.bucketRate > 0,
     }))
-    const { best, topCash, chosen, emptyReason } = pickResult(rows, f.selected, ctx.bucketRate)
+    // 총 판매 메소가 최대인 캐시 구매 조합 (4번 표 아래의 구매 계획이자, 5번의 기준 품목 선택지)
+    const cashPlan = planPurchase(cashItems.map((i) => ({ key: i.key, name: i.label, price: i.cashPrice, unit: i.unit })), cash)
+    const hasPrice = cashItems.some((i) => i.unit > 0)
+    const comboMeso = cashPlan.netMeso + credit.netMeso // 크레딧 판매 메소 포함
+    const comboCash = Math.round(comboMeso * ctx.bucketRate)
+    // 조합을 한 품목처럼 다룬다. perMeso 0이라 자동(최고 효율) 선택 대상은 아니다
+    const comboRow = {
+      item: { key: 'combo', label: '총 판매 메소 최대 조합', unit: hasPrice ? 1 : 0 },
+      ev: { count: cashPlan.plan.reduce((sum, x) => sum + x.count, 0), perMeso: 0, totalMeso: comboMeso, bucketCash: comboCash, profit: comboCash - spent },
+      ready: hasPrice && ctx.bucketRate > 0,
+    }
+    const resultRows = [comboRow, ...rows] // 5번에서 고를 수 있는 항목
+    const pickerRows = resultRows.filter((x) => x === comboRow || x.item.unit > 0) // 목록에는 판매가격이 있는 품목만
+    const { chosen, emptyReason } = pickResult(resultRows, f.selected, ctx.bucketRate)
     const market = ctx.bucketRate > 0 ? marketConversion(cash, num(f.marketRate), ctx.bucketRate, spent, credit.netMeso) : null
     // 효율은 체감 구매가(캐시/억)가 낮은 순. 2번 표는 모든 품목 중 1위를 표시한다 (4번·5번은 살 수 있는 품목 중 1위인 best)
     const efficientKey = pickMostEfficient(rows)?.item.key
-    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, topCash, chosen, emptyReason, market, efficientKey }
+    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, resultRows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey }
   }, [f])
 
-  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, topCash, chosen, emptyReason, market, efficientKey } = r
+  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, resultRows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey } = r
   const itemMsg = emptyMessage(emptyReason, f.basis) // 최종 결과를 못 보여줄 때의 안내
   // 메소마켓 환전 결과를 못 보여줄 때의 안내: 메포 시세가 없으면 그것부터 알려 준다 (입력은 1. 재화 설정)
   const marketMsg = num(f.marketRate) > 0 ? NO_PRICE : '메포 시세를 설정하지 않았습니다. (1. 재화 설정)'
@@ -433,7 +455,7 @@ export default function MvpCalculatorPage() {
       )}
       {modalOpen && (
         <ResultModal
-          onClose={() => setModalOpen(false)} rows={rows} selected={f.selected} onSelect={set('selected')}
+          onClose={() => setModalOpen(false)} rows={pickerRows} selected={f.selected} onSelect={set('selected')}
           chosen={chosen} spent={spent} market={market} itemMsg={itemMsg}
           marketRate={f.marketRate} marketMsg={marketMsg}
         />
@@ -670,7 +692,7 @@ export default function MvpCalculatorPage() {
               <strong>구매 계획 (총 판매 메소 최대 조합)</strong>
               <ul>
                 {credit.plan.map((p) => (
-                  <li key={p.key}>{p.name} {fmt(p.count)}개 <span className="muted">({fmt(p.spentCredit)}크레딧 → {fmtEok(p.netMeso, 2)}억)</span></li>
+                  <li key={p.key}>{p.name} {fmt(p.count)}개 <span className="muted">({fmt(p.spent)}크레딧 → {fmtEok(p.netMeso, 2)}억)</span></li>
                 ))}
               </ul>
               <p className="line">
@@ -690,27 +712,23 @@ export default function MvpCalculatorPage() {
             크레딧 판매 총 메소 <strong>{fmtEok(credit.netMeso, 2)}억</strong>
           </span>
         </div>
+        {/* 판매가격을 입력하지 않은 품목은 표에서 뺀다 */}
+        {rows.every(({ item }) => !(item.unit > 0)) ? <p className="warn small">{basisMsg(f.basis)}</p> : (
         <div className="table-wrap">
-          <table className="rtable">
+          <table className="rtable ranked">
             <thead>
               <tr>
-                <th>품목</th><th>구매 수량</th><th>체감 구매가<br /><small>캐시/억</small></th>
+                <th>순위</th><th>품목</th><th>구매 수량</th><th>체감 구매가<br /><small>캐시/억</small></th>
                 <th>판매 메소(억)<br /><small>수수료 3%</small></th>
                 <th>크레딧 포함<br />판매 메소(억)</th><th>현금화</th><th>손익</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ item, ev, ready }) => {
-                // "최고"는 체감 구매가가 가장 낮은 품목, "2번째"는 그와 다른데 현금화 금액이 가장 큰 품목
-                const isBest = best?.item.key === item.key
-                const isRunnerUp = !isBest && topCash?.item.key === item.key
+              {rankByEfficiency(rows.filter(({ item }) => item.unit > 0)).map(({ item, ev, ready, rank }) => {
                 return (
-                  <tr key={item.key} className={isBest ? 'best' : ''}>
-                    <td>
-                      {item.label}
-                      {isBest && <span className="badge">최고</span>}
-                      {isRunnerUp && <span className="badge second">2번째</span>}
-                    </td>
+                  <tr key={item.key} className={rank === 1 ? 'best' : ''}>
+                    <td className="rank">{rank ? `${rank}위` : '-'}</td>
+                    <td className="rank-name">{item.label}</td>
                     {ready ? (
                       <>
                         <td data-label="구매 수량">{fmt(ev.count)}</td>
@@ -720,20 +738,35 @@ export default function MvpCalculatorPage() {
                         <td data-label="현금화">{fmt(ev.bucketCash)}원</td>
                         <td data-label="손익"><Signed v={ev.profit} /></td>
                       </>
-                    ) : <td colSpan="6" className="warn">{item.unit > 0 ? NO_PRICE : basisMsg(f.basis)}</td>}
+                    ) : <td colSpan="6" className="warn">{NO_PRICE}</td>}
                   </tr>
                 )
               })}
             </tbody>
           </table>
         </div>
+        )}
+        {cashPlan.plan.length > 0 && (
+          <div className="plan">
+            <strong>구매 계획 (총 판매 메소 최대 조합)</strong>
+            <ul>
+              {cashPlan.plan.map((p) => (
+                <li key={p.key}>{p.name} {fmt(p.count)}개 <span className="muted">({fmt(p.spent)}캐시 → {fmtEok(p.netMeso, 2)}억)</span></li>
+              ))}
+            </ul>
+            <p className="line">
+              판매 메소 <strong>{fmtEok(cashPlan.netMeso, 2)}억</strong>
+              <span className="muted"> (수수료 {pct(MESO_SELL_FEE)}% 후) · 남는 캐시 {fmt(cashPlan.leftover)}</span>
+            </p>
+          </div>
+        )}
       </section>
 
       {/* 5. 최종 결과 */}
       <section className="card result" data-tour="final">
         <div className="title-row sect-title">
           <h2>5. 최종 결과 <HelpButton label="최종 결과 설명 보기" onClick={() => setHelp('final')} /></h2>
-          <ItemPicker rows={rows} value={f.selected} onChange={set('selected')} />
+          <ItemPicker rows={pickerRows} value={f.selected} onChange={set('selected')} />
         </div>
         <ItemResult chosen={chosen} spent={spent} emptyMsg={itemMsg} />
 

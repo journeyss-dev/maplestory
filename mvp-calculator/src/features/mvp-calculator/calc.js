@@ -64,16 +64,17 @@ const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b))
 const DP_LIMIT = 2_000_000 // 동적계획법 상태 수 상한 (초과하면 효율 순 탐욕법으로 대체)
 
 /**
- * 크레딧 구매 계획: 보유 크레딧으로 살 수 있는 조합 중 수수료 후 총 판매 메소가 최대가 되는 조합.
+ * 구매 계획: 가진 재화(크레딧 또는 캐시)로 살 수 있는 조합 중 수수료 후 총 판매 메소가 최대가 되는 조합.
  * (무제한 배낭 문제 — 가격들의 최대공약수 단위로 동적계획법을 푼다.)
- * best는 효율(수수료 후 메소 ÷ 크레딧 가격)이 가장 좋은 아이템으로 표시용이다.
- * items: [{ key, name, price(크레딧, 정수), unit(억) }]
+ * best는 효율(수수료 후 메소 ÷ 가격)이 가장 좋은 아이템으로 표시용이다.
+ * items: [{ key, name, price(재화, 정수), unit(억) }] / budget: 가진 재화
+ * 반환: { best, plan: [{ ..., count, spent(쓴 재화), netMeso }], leftover, netMeso }
  */
-export function planCredit(items, credit) {
-  const total = Math.max(0, Math.floor(num(credit)))
+export function planPurchase(items, budget) {
+  const total = Math.max(0, Math.floor(num(budget)))
   const usable = items
     .filter((i) => i.price > 0 && i.unit > 0)
-    .map((i) => ({ ...i, price: Math.round(i.price), efficiency: netOf(i.unit) / i.price })) // 억/크레딧
+    .map((i) => ({ ...i, price: Math.round(i.price), efficiency: netOf(i.unit) / i.price })) // 억/재화 1
     .sort((a, b) => b.efficiency - a.efficiency)
   if (usable.length === 0) return { best: null, plan: [], leftover: total, netMeso: 0 }
 
@@ -111,13 +112,13 @@ export function planCredit(items, credit) {
   }
 
   const plan = usable
-    .map((it, k) => ({ ...it, count: counts[k], spentCredit: counts[k] * it.price, netMeso: counts[k] * netOf(it.unit) }))
+    .map((it, k) => ({ ...it, count: counts[k], spent: counts[k] * it.price, netMeso: counts[k] * netOf(it.unit) }))
     .filter((p) => p.count > 0)
-  const spent = plan.reduce((s, p) => s + p.spentCredit, 0)
+  const spentTotal = plan.reduce((s, p) => s + p.spent, 0)
   return {
     best: usable[0],
     plan,
-    leftover: total - spent,
+    leftover: total - spentTotal,
     netMeso: plan.reduce((s, p) => s + p.netMeso, 0),
   }
 }
@@ -159,9 +160,8 @@ export function evaluateCashItem(item, unit, ctx) {
  * rows: [{ item: { key, unit }, ev: { count, bucketCash }, ready }]
  * selected: 'best'(자동: 체감 구매가가 가장 낮은 품목) 또는 품목 key
  * bucketRate: 메소 시세. 0이면 어느 품목도 계산할 수 없다.
- * 반환: { best, topCash, chosen, emptyReason }
+ * 반환: { best, chosen, emptyReason }
  *  - best: 계산 가능하고 1개 이상 살 수 있는 품목 중 가장 효율이 좋은 행 (pickMostEfficient)
- *  - topCash: 같은 후보 중 현금화 금액이 가장 큰 행 (best와 다를 수 있다)
  *  - chosen: 화면에 보여줄 행 (보여줄 수 없으면 null)
  *  - emptyReason: chosen이 null인 이유
  *      'unit'  계산 기준 시세가 0 / 'setup' 캐시 가격·메소 시세가 0 / 'cash' 보유 캐시로 살 수 있는 품목이 없음
@@ -169,34 +169,42 @@ export function evaluateCashItem(item, unit, ctx) {
 export function pickResult(rows, selected, bucketRate) {
   const buyable = rows.filter((x) => x.ready && x.ev.count > 0)
   const best = pickMostEfficient(buyable)
-  const topCash = buyable.reduce((top, x) => (!top || x.ev.bucketCash > top.ev.bucketCash ? x : top), null)
 
   // 선택한 품목이 있으면 그 품목만 보여준다. 계산할 수 없으면 다른 품목으로 대신하지 않고 이유를 알린다.
   const target = selected === 'best' ? null : rows.find((x) => x.item.key === selected)
   if (target) {
-    if (target.ready) return { best, topCash, chosen: target, emptyReason: null }
-    return { best, topCash, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
+    if (target.ready) return { best, chosen: target, emptyReason: null }
+    return { best, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
   }
 
-  if (best) return { best, topCash, chosen: best, emptyReason: null }
-  if (rows.some((x) => x.ready)) return { best, topCash, chosen: null, emptyReason: 'cash' }
-  return { best, topCash, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
+  if (best) return { best, chosen: best, emptyReason: null }
+  if (rows.some((x) => x.ready)) return { best, chosen: null, emptyReason: 'cash' }
+  return { best, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
 }
 
 /**
- * 가장 효율이 좋은 품목 = 체감 구매가(캐시/억)가 가장 낮은 행. 표에 보이는 값처럼 소수 둘째 자리까지 같으면 동률로 보고,
- * 동률이면 현금화 금액이 큰 쪽, 그것도 같으면 앞의 행을 고른다. 체감 구매가를 계산할 수 없는 행(0)은 제외한다.
- * rows: [{ ev: { perMeso, bucketCash } }]. 고를 행이 없으면 null.
+ * 효율 비교(정렬용): 체감 구매가(캐시/억)가 낮은 쪽이 앞. 표에 보이는 값처럼 소수 둘째 자리까지 같으면 동률로 보고
+ * 현금화 금액이 큰 쪽이 앞. rows: { ev: { perMeso, bucketCash } }
  */
+function compareEfficiency(x, y) {
+  const diff = roundDecimal(x.ev.perMeso, 2) - roundDecimal(y.ev.perMeso, 2)
+  return diff !== 0 ? diff : y.ev.bucketCash - x.ev.bucketCash
+}
+
+/** 가장 효율이 좋은 행. 체감 구매가를 계산할 수 없는 행(0)은 제외하며, 고를 행이 없으면 null. 완전 동률이면 앞의 행. */
 export function pickMostEfficient(rows) {
-  const price = (x) => roundDecimal(x.ev.perMeso, 2)
-  return rows
-    .filter((x) => x.ev.perMeso > 0)
-    .reduce((top, x) => {
-      if (!top || price(x) < price(top)) return x
-      if (price(x) === price(top) && x.ev.bucketCash > top.ev.bucketCash) return x
-      return top
-    }, null)
+  return rows.filter((x) => x.ev.perMeso > 0).sort(compareEfficiency)[0] ?? null
+}
+
+/**
+ * "4. 손익 계산" 표의 순서: 살 수 있는 품목(계산 가능·1개 이상)을 효율 순으로 놓고 1부터 순위를 매긴다.
+ * 순위를 매길 수 없는 품목은 원래 순서대로 뒤에 두고 rank는 null. 반환: 원래 행에 rank를 더한 새 배열.
+ */
+export function rankByEfficiency(rows) {
+  const rankable = (x) => x.ready && x.ev.count > 0 && x.ev.perMeso > 0
+  const ranked = rows.filter(rankable).sort(compareEfficiency).map((x, index) => ({ ...x, rank: index + 1 }))
+  const others = rows.filter((x) => !rankable(x)).map((x) => ({ ...x, rank: null }))
+  return [...ranked, ...others]
 }
 
 /**

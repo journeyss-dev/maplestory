@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planPurchase, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient, rankByEfficiency } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -61,7 +61,7 @@ test('크레딧 계획: 13,000크레딧, 솔 에르다가 최고 효율이면 �
     { key: 'royal', name: '로얄스타일', price: 2200, unit: 1.1 },
     { key: 'sol', name: '솔 에르다', price: 9900, unit: 10 },
   ]
-  const r = planCredit(items, 13000)
+  const r = planPurchase(items, 13000)
   assert.equal(r.best.key, 'sol')
   assert.deepEqual(r.plan.map((p) => [p.key, p.count]), [['sol', 1], ['royal', 1]])
   assert.equal(r.leftover, 900)
@@ -73,7 +73,7 @@ test('크레딧 계획: 효율 1위를 최대로 사는 것보다 총 메소가 
     { key: 'x', name: 'x', price: 4000, unit: 3 }, // 효율 1위지만 6,000에서는 1개뿐
     { key: 'y', name: 'y', price: 3000, unit: 2 },
   ]
-  const r = planCredit(items, 6000)
+  const r = planPurchase(items, 6000)
   assert.equal(r.best.key, 'x')
   assert.deepEqual(r.plan.map((p) => [p.key, p.count]), [['y', 2]])
   assert.ok(Math.abs(r.netMeso - 4 * 0.97) < 1e-9)
@@ -102,7 +102,7 @@ test('메소마켓 환전: 시세 2,170, 캐시 217,000 → 100억 → 메소 �
 })
 
 test('크레딧 계획: 가격·시세 미입력 품목은 제외', () => {
-  const r = planCredit([{ key: 'a', name: 'a', price: 0, unit: 1 }, { key: 'b', name: 'b', price: 100, unit: 0 }], 1000)
+  const r = planPurchase([{ key: 'a', name: 'a', price: 0, unit: 1 }, { key: 'b', name: 'b', price: 100, unit: 0 }], 1000)
   assert.equal(r.best, null)
   assert.equal(r.netMeso, 0)
   assert.equal(r.leftover, 1000)
@@ -133,11 +133,10 @@ const row = (key, { unit = 1, count = 1, bucketCash = 100, perMeso = 2000, ready
   ready,
 })
 
-test('결과 품목: 자동(best)은 체감 구매가가 가장 낮은 품목, 현금화 1위는 따로 알려 준다', () => {
+test('결과 품목: 자동(best)은 체감 구매가가 가장 낮은 품목 (현금화 금액이 더 커도 상관없다)', () => {
   const rows = [row('a', { bucketCash: 100, perMeso: 1800 }), row('b', { bucketCash: 300, perMeso: 1900 }), row('c', { bucketCash: 200 })]
   const r = pickResult(rows, 'best', 1350)
   assert.equal(r.chosen.item.key, 'a')
-  assert.equal(r.topCash.item.key, 'b')
   assert.equal(r.emptyReason, null)
 })
 
@@ -248,4 +247,23 @@ test('최고 효율: 체감 구매가가 가장 낮은 행 (현금화 금액이 
   // 2200 ÷ 1.1 처럼 부동소수점 오차만 다른 값은 동률 → 현금화 금액이 큰 쪽
   assert.equal(pickMostEfficient([row('a', 2200 / 1.1, 100), row('b', 22000 / 11, 200)]).item.key, 'b')
   assert.equal(pickMostEfficient([row('a', 0, 100)]), null) // 시세가 없으면 고를 수 없다
+})
+
+test('손익 계산 순위: 체감 구매가 오름차순, 살 수 없거나 계산할 수 없는 품목은 순위 없이 뒤로', () => {
+  const rows = [
+    row('none', { ready: false, perMeso: 0 }),
+    row('b', { perMeso: 1900 }),
+    row('broke', { count: 0, perMeso: 100 }),
+    row('a', { perMeso: 1800 }),
+  ]
+  const ranked = rankByEfficiency(rows)
+  assert.deepEqual(ranked.map((x) => [x.item.key, x.rank]), [['a', 1], ['b', 2], ['none', null], ['broke', null]])
+})
+
+test('구매 계획(캐시): 남는 재화가 있어도 총 판매 메소가 큰 조합을 고른다', () => {
+  const item = (key, price, unit) => ({ key, name: key, price, unit })
+  // 11캐시: 5 두 개(메소 20, 남김 1)가 5 + 3 + 3(메소 12, 남김 0)보다 메소가 크다
+  const r = planPurchase([item('five', 5, 10), item('three', 3, 1)], 11)
+  assert.deepEqual(r.plan.map((p) => [p.key, p.count, p.spent]), [['five', 2, 10]])
+  assert.equal(r.leftover, 1)
 })
