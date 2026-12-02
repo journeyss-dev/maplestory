@@ -157,29 +157,46 @@ export function evaluateCashItem(item, unit, ctx) {
 /**
  * 최종 결과로 보여줄 품목을 고른다. 선택한 품목을 다른 품목으로 몰래 바꾸지 않는다.
  * rows: [{ item: { key, unit }, ev: { count, bucketCash }, ready }]
- * selected: 'best'(현금화 금액이 가장 큰 품목) 또는 품목 key
+ * selected: 'best'(자동: 체감 구매가가 가장 낮은 품목) 또는 품목 key
  * bucketRate: 메소 시세. 0이면 어느 품목도 계산할 수 없다.
- * 반환: { best, chosen, emptyReason }
- *  - best: 계산 가능하고 1개 이상 살 수 있는 품목 중 현금화 금액이 가장 큰 행
+ * 반환: { best, topCash, chosen, emptyReason }
+ *  - best: 계산 가능하고 1개 이상 살 수 있는 품목 중 가장 효율이 좋은 행 (pickMostEfficient)
+ *  - topCash: 같은 후보 중 현금화 금액이 가장 큰 행 (best와 다를 수 있다)
  *  - chosen: 화면에 보여줄 행 (보여줄 수 없으면 null)
  *  - emptyReason: chosen이 null인 이유
  *      'unit'  계산 기준 시세가 0 / 'setup' 캐시 가격·메소 시세가 0 / 'cash' 보유 캐시로 살 수 있는 품목이 없음
  */
 export function pickResult(rows, selected, bucketRate) {
-  const best = rows
-    .filter((x) => x.ready && x.ev.count > 0)
-    .reduce((top, x) => (!top || x.ev.bucketCash > top.ev.bucketCash ? x : top), null)
+  const buyable = rows.filter((x) => x.ready && x.ev.count > 0)
+  const best = pickMostEfficient(buyable)
+  const topCash = buyable.reduce((top, x) => (!top || x.ev.bucketCash > top.ev.bucketCash ? x : top), null)
 
   // 선택한 품목이 있으면 그 품목만 보여준다. 계산할 수 없으면 다른 품목으로 대신하지 않고 이유를 알린다.
   const target = selected === 'best' ? null : rows.find((x) => x.item.key === selected)
   if (target) {
-    if (target.ready) return { best, chosen: target, emptyReason: null }
-    return { best, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
+    if (target.ready) return { best, topCash, chosen: target, emptyReason: null }
+    return { best, topCash, chosen: null, emptyReason: target.item.unit > 0 ? 'setup' : 'unit' }
   }
 
-  if (best) return { best, chosen: best, emptyReason: null }
-  if (rows.some((x) => x.ready)) return { best, chosen: null, emptyReason: 'cash' }
-  return { best, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
+  if (best) return { best, topCash, chosen: best, emptyReason: null }
+  if (rows.some((x) => x.ready)) return { best, topCash, chosen: null, emptyReason: 'cash' }
+  return { best, topCash, chosen: null, emptyReason: bucketRate > 0 ? 'unit' : 'setup' }
+}
+
+/**
+ * 가장 효율이 좋은 품목 = 체감 구매가(캐시/억)가 가장 낮은 행. 표에 보이는 값처럼 소수 둘째 자리까지 같으면 동률로 보고,
+ * 동률이면 현금화 금액이 큰 쪽, 그것도 같으면 앞의 행을 고른다. 체감 구매가를 계산할 수 없는 행(0)은 제외한다.
+ * rows: [{ ev: { perMeso, bucketCash } }]. 고를 행이 없으면 null.
+ */
+export function pickMostEfficient(rows) {
+  const price = (x) => roundDecimal(x.ev.perMeso, 2)
+  return rows
+    .filter((x) => x.ev.perMeso > 0)
+    .reduce((top, x) => {
+      if (!top || price(x) < price(top)) return x
+      if (price(x) === price(top) && x.ev.bucketCash > top.ev.bucketCash) return x
+      return top
+    }, null)
 }
 
 /**

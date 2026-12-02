@@ -80,6 +80,7 @@ small, .small { font-size: 0.8rem; }
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .modal-head h2 { margin: 0; }
+.badge.second { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 .hl-item {
   display: inline-block; padding: 1px 10px; border-radius: 999px; font-weight: 800;
   background: var(--accent); color: var(--accent-text);

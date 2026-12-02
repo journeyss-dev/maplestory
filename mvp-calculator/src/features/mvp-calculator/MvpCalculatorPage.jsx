@@ -7,7 +7,7 @@ import Modal from '../../components/Modal.jsx'
 import Tour from '../../components/Tour.jsx'
 import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice, profitRate,
+  num, cardCharge, giftCardCost, pickPrice, planCredit, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, recommendedPrice, applyRecommendedMins, perceivedPrice, pickMostEfficient, profitRate,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
@@ -135,7 +135,7 @@ function MarketResult({ market, spent, emptyMsg }) {
 function ItemPicker({ rows, value, onChange }) {
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
-  const options = [{ key: 'best', label: '현금화 금액이 가장 큰 품목 (자동)' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
+  const options = [{ key: 'best', label: '최고 효율 품목 (자동)' }, ...rows.map(({ item }) => ({ key: item.key, label: item.label }))]
   const current = options.some((o) => o.key === value) ? value : 'best' // 없어진 품목을 가리키면 자동으로 본다
 
   // 목록이 열려 있는 동안: 바깥을 누르면 닫고, Esc는 모달 안에서도 목록만 닫는다
@@ -267,7 +267,8 @@ function ProfitHelp() {
       </ul>
       <p className="muted small">
         남는 캐시는 계산에 넣지 않습니다. 판매 수수료 {pct(MESO_SELL_FEE)}%는 경매장 판매 시 빠지는 금액입니다.
-        현금화 금액이 가장 큰 품목에는 <strong>최고</strong> 표시가 붙고, 그 품목이 <span className="ref">5. 최종 결과</span>의 기본 기준 품목이 됩니다.
+        체감 구매가가 가장 낮은 품목에는 <strong>최고</strong>, 현금화 금액이 가장 큰 품목이 그와 다르면 <strong>2번째</strong> 표시가 붙습니다.
+        <span className="ref">5. 최종 결과</span>의 기본 기준 품목은 <strong>최고</strong> 품목입니다.
         판매가격이 비어 있는 품목은 계산할 수 없어 안내 문구가 나옵니다.
       </p>
     </>
@@ -409,12 +410,14 @@ export default function MvpCalculatorPage() {
       ev: evaluateCashItem(item, item.unit, ctx),
       ready: item.unit > 0 && item.cashPrice > 0 && ctx.bucketRate > 0,
     }))
-    const { best, chosen, emptyReason } = pickResult(rows, f.selected, ctx.bucketRate)
+    const { best, topCash, chosen, emptyReason } = pickResult(rows, f.selected, ctx.bucketRate)
     const market = ctx.bucketRate > 0 ? marketConversion(cash, num(f.marketRate), ctx.bucketRate, spent, credit.netMeso) : null
-    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, chosen, emptyReason, market }
+    // 효율은 체감 구매가(캐시/억)가 낮은 순. 2번 표는 모든 품목 중 1위를 표시한다 (4번·5번은 살 수 있는 품목 중 1위인 best)
+    const efficientKey = pickMostEfficient(rows)?.item.key
+    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, topCash, chosen, emptyReason, market, efficientKey }
   }, [f])
 
-  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, chosen, emptyReason, market } = r
+  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, best, topCash, chosen, emptyReason, market, efficientKey } = r
   const itemMsg = emptyMessage(emptyReason, f.basis) // 최종 결과를 못 보여줄 때의 안내
   // 메소마켓 환전 결과를 못 보여줄 때의 안내: 메포 시세가 없으면 그것부터 알려 준다 (입력은 1. 재화 설정)
   const marketMsg = num(f.marketRate) > 0 ? NO_PRICE : '메포 시세를 설정하지 않았습니다. (1. 재화 설정)'
@@ -573,8 +576,8 @@ export default function MvpCalculatorPage() {
             </thead>
             <tbody>
               {AUCTION_ITEMS.map((item) => (
-                <tr key={item.key}>
-                  <td>{itemLabel(item)}</td>
+                <tr key={item.key} className={efficientKey === item.key ? 'best' : ''}>
+                  <td>{itemLabel(item)}{efficientKey === item.key && <span className="badge">최고 효율</span>}</td>
                   <td data-label="캐시 가격">{fmt(item.cashPrice)}</td>
                   <td data-label="권장 판매가(억)">{recommendedText(item.cashPrice)}</td>
                   <td data-label="판매가격(억)"><NumInput warn={priceWarning(f.prices[item.key].min, item.cashPrice)} value={f.prices[item.key].min} onChange={setIn('prices', item.key, 'min')} /></td>
@@ -584,8 +587,8 @@ export default function MvpCalculatorPage() {
                 </tr>
               ))}
               {f.customItems.map((c) => (
-                <tr key={c.id}>
-                  <td><input type="text" className="name-input" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} /></td>
+                <tr key={c.id} className={efficientKey === c.id ? 'best' : ''}>
+                  <td><input type="text" className="name-input" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} />{efficientKey === c.id && <span className="badge">최고 효율</span>}</td>
                   <td data-label="캐시 가격"><NumInput value={c.cashPrice} onChange={setCustom(c.id, 'cashPrice')} /></td>
                   <td data-label="권장 판매가(억)">{recommendedText(c.cashPrice)}</td>
                   <td data-label="판매가격(억)"><NumInput warn={priceWarning(c.min, num(c.cashPrice))} value={c.min} onChange={setCustom(c.id, 'min')} /></td>
@@ -698,10 +701,16 @@ export default function MvpCalculatorPage() {
             </thead>
             <tbody>
               {rows.map(({ item, ev, ready }) => {
+                // "최고"는 체감 구매가가 가장 낮은 품목, "2번째"는 그와 다른데 현금화 금액이 가장 큰 품목
                 const isBest = best?.item.key === item.key
+                const isRunnerUp = !isBest && topCash?.item.key === item.key
                 return (
                   <tr key={item.key} className={isBest ? 'best' : ''}>
-                    <td>{item.label}{isBest && <span className="badge">최고</span>}</td>
+                    <td>
+                      {item.label}
+                      {isBest && <span className="badge">최고</span>}
+                      {isRunnerUp && <span className="badge second">2번째</span>}
+                    </td>
                     {ready ? (
                       <>
                         <td data-label="구매 수량">{fmt(ev.count)}</td>

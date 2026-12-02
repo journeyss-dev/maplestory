@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planCredit, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -126,17 +126,18 @@ test('상품권 할인율은 0~100%로 제한 (100% 초과여도 실제 사용 �
   assert.equal(giftCardCost(100000, -5), 100000)
 })
 
-// 결과 품목 선택 테스트용 행: bucketCash가 클수록 좋은 품목
-const row = (key, { unit = 1, count = 1, bucketCash = 100, ready = true } = {}) => ({
+// 결과 품목 선택 테스트용 행: perMeso(체감 구매가)가 낮을수록 좋은 품목
+const row = (key, { unit = 1, count = 1, bucketCash = 100, perMeso = 2000, ready = true } = {}) => ({
   item: { key, unit },
-  ev: { count, bucketCash },
+  ev: { count, bucketCash, perMeso },
   ready,
 })
 
-test('결과 품목: 자동(best)은 현금화 금액이 가장 큰 품목', () => {
-  const rows = [row('a', { bucketCash: 100 }), row('b', { bucketCash: 300 }), row('c', { bucketCash: 200 })]
+test('결과 품목: 자동(best)은 체감 구매가가 가장 낮은 품목, 현금화 1위는 따로 알려 준다', () => {
+  const rows = [row('a', { bucketCash: 100, perMeso: 1800 }), row('b', { bucketCash: 300, perMeso: 1900 }), row('c', { bucketCash: 200 })]
   const r = pickResult(rows, 'best', 1350)
-  assert.equal(r.chosen.item.key, 'b')
+  assert.equal(r.chosen.item.key, 'a')
+  assert.equal(r.topCash.item.key, 'b')
   assert.equal(r.emptyReason, null)
 })
 
@@ -239,4 +240,12 @@ test('손익률: 손익 ÷ 실제 사용 현금 (%), 소수 첫째 자리 반올
   assert.equal(profitRate(599556, 1564000), 38.3)
   assert.equal(profitRate(0, 500000), 0)
   assert.equal(profitRate(1000, 0), null) // 사용 현금이 없으면 비율을 정할 수 없다
+})
+
+test('최고 효율: 체감 구매가가 가장 낮은 행 (현금화 금액이 더 커도 상관없다)', () => {
+  const row = (key, perMeso, bucketCash) => ({ item: { key }, ev: { perMeso, bucketCash } })
+  assert.equal(pickMostEfficient([row('a', 2000, 900), row('b', 1800, 500), row('c', 0, 999)]).item.key, 'b')
+  // 2200 ÷ 1.1 처럼 부동소수점 오차만 다른 값은 동률 → 현금화 금액이 큰 쪽
+  assert.equal(pickMostEfficient([row('a', 2200 / 1.1, 100), row('b', 22000 / 11, 200)]).item.key, 'b')
+  assert.equal(pickMostEfficient([row('a', 0, 100)]), null) // 시세가 없으면 고를 수 없다
 })
