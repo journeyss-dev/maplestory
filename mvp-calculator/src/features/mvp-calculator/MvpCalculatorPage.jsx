@@ -197,18 +197,22 @@ function ItemPicker({ rows, value, onChange }) {
         기준 품목 변경
       </button>
       {open && (
-        <ul className={`picker-menu${closing ? ' closing' : ''}`} role="listbox" aria-label="기준 품목">
-          {options.map((o) => (
-            <li key={o.key}>
-              <button
-                type="button" role="option" aria-selected={value === o.key} className={value === o.key ? 'on' : ''}
-                onClick={() => { if (closing) return; onChange(o.key); closeAndRefocus() }} // 사라지는 중의 Enter는 무시
-              >
-                {o.label}
-              </button>
-            </li>
-          ))}
-        </ul>
+        // 바깥 상자는 닫히는 동안에도 크기를 유지해 두 번째 클릭이 뒤의 화면에 닿지 않게 하고,
+        // 안쪽 목록은 inert로 두어 사라지는 항목에 포커스·입력이 가지 않게 한다
+        <div className="picker-pop">
+          <ul className={`picker-menu${closing ? ' closing' : ''}`} role="listbox" aria-label="기준 품목" inert={closing}>
+            {options.map((o) => (
+              <li key={o.key}>
+                <button
+                  type="button" role="option" aria-selected={value === o.key} className={value === o.key ? 'on' : ''}
+                  onClick={() => { onChange(o.key); closeAndRefocus() }}
+                >
+                  {o.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )
