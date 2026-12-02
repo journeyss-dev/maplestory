@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planPurchase, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient, rankByEfficiency, resolveTotals, evaluateCombo } from './calc.js'
+import { clampGiftCash, cardCharge, giftCardCost, pickPrice, evaluateCashItem, planPurchase, marketConversion, searchRange, fmtEok, roundDecimal, pickResult, outsideSearchRange, recommendedPrice, perceivedPrice, recommendedPriceInput, applyRecommendedMins, profitRate, pickMostEfficient, rankByEfficiency, resolveTotals, evaluateCombo, emptyPlanReason } from './calc.js'
 
 test('카드결제: 70만원 → 749,000 캐시', () => {
   assert.equal(cardCharge(700000).cash, 749000)
@@ -326,4 +326,12 @@ test('구매 계획: 터무니없이 큰 예산에도 예외 없이 남는 값�
 test('구매 계획: 소수 가격이 들어와도 반올림한 가격 기준으로 최대를 고른다', () => {
   const r = planPurchase([{ key: 'a', name: 'a', price: 8.9, unit: 14.5 }, { key: 'b', name: 'b', price: 8, unit: 13 }], 298)
   assert.ok(Math.abs(r.netMeso - 469.48) < 1e-6)
+})
+
+test('구매 계획이 빈 이유: 판매가격 없음 / 살 수 있는 것의 가격 미입력 / 재화 부족', () => {
+  const items = [{ price: 9900, unit: 5 }, { price: 2200, unit: 0 }]
+  assert.equal(emptyPlanReason([{ price: 2200, unit: 0 }], 5000), 'unit')
+  assert.equal(emptyPlanReason(items, 5000), 'unpriced') // 2,200짜리는 살 수 있는데 가격을 안 넣었다
+  assert.equal(emptyPlanReason(items, 2200), 'unpriced') // 딱 맞는 금액도 살 수 있다
+  assert.equal(emptyPlanReason(items, 1000), 'short')
 })

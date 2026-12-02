@@ -13,8 +13,8 @@ export function stepValue(value, dir, step, max) {
 }
 
 /**
- * 입력한 글자에서 숫자와 소수점 하나만 남긴다. 소수점으로 시작하면 앞에 0을 붙인다
- * (".5"를 그대로 두면 표시를 거치며 "5"가 되어 10배 틀린다).
+ * 입력한 글자에서 숫자와 소수점 하나만 남긴다. 앞자리 0이나 소수점으로 시작하는 모양은 손대지 않는다:
+ * 입력 도중에 0을 넣거나 지우면 커서가 어긋나 자릿수가 틀린다 ("1.5"에서 1을 지우고 2를 치면 "20.5"). 정리는 normalizeNumberText가 한다.
  * integer: 정수만 받는 칸. 소수점부터 뒤는 버린다 (붙여 넣은 "1.5" → "1").
  */
 export function cleanNumberText(text, integer = false) {
@@ -24,5 +24,13 @@ export function cleanNumberText(text, integer = false) {
     if (ch >= '0' && ch <= '9') out += ch
     else if (ch === '.' && !dot) { out += ch; dot = true }
   }
-  return out.startsWith('.') ? `0${out}` : out
+  return out
+}
+
+/** 입력을 마쳤을 때의 정리: 앞의 불필요한 0을 지우고, ".5" → "0.5", "5." → "5", "." → "" */
+export function normalizeNumberText(raw) {
+  if (raw === '' || raw === '.') return ''
+  const [int, dec] = String(raw).split('.')
+  const head = int.replace(/^0+(?=\d)/, '') || '0'
+  return dec ? `${head}.${dec}` : head
 }

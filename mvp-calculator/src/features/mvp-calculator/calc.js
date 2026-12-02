@@ -141,6 +141,18 @@ export function planPurchase(items, budget) {
 }
 
 /**
+ * 구매 계획이 비어 있는 이유. items: [{ price, unit }] / budget: 가진 재화
+ * 'unit'     판매가격을 넣은 품목이 하나도 없다
+ * 'unpriced' 넣은 품목은 살 수 없지만, 살 수 있는 품목 중에 판매가격을 안 넣은 것이 있다
+ * 'short'    재화가 모자라 살 수 있는 것이 없다
+ */
+export function emptyPlanReason(items, budget) {
+  if (!items.some((i) => i.unit > 0)) return 'unit'
+  const affordableUnpriced = items.some((i) => !(i.unit > 0) && i.price > 0 && i.price <= num(budget))
+  return affordableUnpriced ? 'unpriced' : 'short'
+}
+
+/**
  * "합계"의 총 보유 캐시와 실제 사용 현금. 직접 입력한 값(cashManual/spentManual)이 있으면 자동 계산 대신 그 값을 쓴다.
  * 반환: { cash(정수 캐시), spent(원) }
  */

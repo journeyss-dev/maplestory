@@ -132,9 +132,10 @@ React + Vite 기반 메이플스토리 도구 사이트. 현재 도구는 `/mvp-
 ## 놓치기 쉬운 제약
 - `planPurchase`는 가격을 반올림한 **뒤에** 0 이하를 거른다 (순서를 바꾸면 0.5 미만 가격에서 무한 반복)
 - 모바일 메뉴 배경 막 `.backdrop`의 z-index는 `.topbar`(10)보다 낮아야 한다. 서랍이 헤더의 쌓임 맥락 안에 있어, 더 높으면 메뉴 링크가 눌리지 않는다
-- 숫자 입력 정리는 `cleanNumberText`(numInputMath.js): "."으로 시작하면 "0."으로 만든다. `NumInput integer`는 정수만 받는다(직접 추가한 품목의 캐시 가격). 저장된 소수 가격은 `mergeWithDefaults`가 버림한다
+- 숫자 입력은 치는 동안 모양을 바꾸지 않는다(`cleanNumberText`는 숫자와 점 하나만 남긴다). 앞의 0·".5" 정리는 칸을 벗어날 때 `normalizeNumberText`가 한다. 입력 중에 0을 넣거나 지우면 커서가 어긋나 자릿수가 틀린다. `NumInput integer`는 정수만 받는다(직접 추가한 품목의 캐시 가격). 저장된 소수 가격은 `mergeWithDefaults`가 버림한다
 - `planPurchase`는 예산이 크면 효율 1위를 먼저 사고 나머지만 DP로 푼다. 최대를 보장할 수 없으면 `exact: false`이고 화면은 "근사 조합"으로 표시한다
 - 합계 덮어쓰기(`resolveTotals`)와 조합 손익(`evaluateCombo`)은 `calc.js`에 둔다
 - `Modal`과 `Tour`는 `useFocusTrap`으로 Tab을 가두고 닫을 때 포커스를 돌려준다
-- 크레딧 구매 계획이 비면 `credit.best` 유무로 안내를 나눈다: 있으면 크레딧 부족, 없으면 판매가격 미설정
+- 크레딧 구매 계획이 비면 `emptyPlanReason`(calc.js)으로 안내를 나눈다: 판매가격 없음 / 살 수 있는 아이템의 가격 미입력 / 크레딧 부족
+- 배포 워크플로는 `cancel-in-progress: false` (진행 중인 Pages 배포를 취소하지 않는다)
 - 모바일 메뉴는 서랍(`#site-nav`) 밖을 누르면 닫힌다. 헤더가 배경 막보다 위라서 `Layout.jsx`가 document의 click(캡처)로 직접 닫는다

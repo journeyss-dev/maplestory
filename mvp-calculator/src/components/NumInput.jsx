@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef } from 'react'
-import { stepValue, cleanNumberText } from './numInputMath.js'
+import { stepValue, cleanNumberText, normalizeNumberText } from './numInputMath.js'
 
-/** 원본 문자열("1234.5") → 표시용 문자열("1,234.5"). 소수 입력 중인 "12."도 유지한다. */
+/** 원본 문자열("1234.5") → 표시용 문자열("1,234.5"). 콤마만 넣고, 입력 중인 "12.", ".5", "00"은 그대로 보여준다. */
 export function formatRaw(raw) {
   if (raw === '' || raw == null) return ''
   const [int, dec] = String(raw).split('.')
-  const head = int.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return dec === undefined ? head : `${head || '0'}.${dec}`
+  const head = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return dec === undefined ? head : `${head}.${dec}`
 }
 
 const toNumber = (raw) => {
@@ -16,6 +16,7 @@ const toNumber = (raw) => {
 
 /**
  * 1,000 단위 콤마가 자동으로 찍히는 숫자 입력칸. value/onChange는 콤마 없는 원본 문자열을 주고받는다.
+ * 앞의 불필요한 0 같은 정리는 입력칸을 벗어날 때 한다.
  * step: 지정하면 −/+ 버튼과 ↑↓ 키로 해당 단위만큼 증감한다.
  * warn: 경고 문구. 비어 있지 않으면 입력칸을 빨간색으로 표시하고 이 문구를 툴팁으로 보여준다.
  * max: 입력할 수 있는 최댓값. 넘는 값을 입력하면 max로 맞춘다.
@@ -46,7 +47,7 @@ export default function NumInput({ value, onChange, step, warn, max, integer = f
     // 정수 칸에서 "."을 친 것은 무시한다 (가운데에서 눌러도 뒤 숫자가 사라지지 않게). 붙여 넣은 소수는 아래에서 버림
     if (integer && e.nativeEvent.data === '.') return
     const before = el.value.slice(0, el.selectionStart ?? el.value.length)
-    caret.current = cleanNumberText(before, integer).length // 정리한 뒤의 글자 수라 앞에 붙인 0까지 센다
+    caret.current = cleanNumberText(before, integer).length // 콤마처럼 걸러지는 글자를 뺀 글자 수
     const next = cleanNumberText(el.value, integer)
     // max가 있으면 그 값을 넘는 입력은 max로 맞춘다
     onChange(max != null && toNumber(next) > max ? String(max) : next)
@@ -54,6 +55,13 @@ export default function NumInput({ value, onChange, step, warn, max, integer = f
 
   const bump = (dir) => onChange(String(stepValue(value, dir, step, max)))
 
+  const handleBlur = (e) => {
+    // 다른 창으로 잠깐 전환한 것(칸은 그대로 활성)이면 입력 중이므로 정리하지 않는다
+    if (document.activeElement === e.target) return
+    if (typeof value !== 'string') return
+    const tidy = normalizeNumberText(value)
+    if (tidy !== value) onChange(tidy)
+  }
 
   return (
     <span className={`numinput ${className}`}>
@@ -67,6 +75,7 @@ export default function NumInput({ value, onChange, step, warn, max, integer = f
         aria-invalid={warn ? true : undefined}
         value={display}
         onChange={handleChange}
+        onBlur={handleBlur}
         onKeyDown={step ? (e) => {
           if (e.key === 'ArrowUp') { e.preventDefault(); bump(1) }
           if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1) }

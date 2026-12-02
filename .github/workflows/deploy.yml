@@ -10,9 +10,10 @@ permissions:
   pages: write
   id-token: write
 
+# 연달아 push해도 진행 중인 Pages 배포는 끝까지 둔다 (중간에 취소하면 배포가 어중간하게 남을 수 있다)
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:

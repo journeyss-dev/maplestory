@@ -7,7 +7,7 @@ import Modal from '../../components/Modal.jsx'
 import Tour from '../../components/Tour.jsx'
 import HelpButton from '../../components/HelpButton.jsx'
 import {
-  num, cardCharge, giftCardCost, pickPrice, planPurchase, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, resolveTotals, evaluateCombo, recommendedPrice, applyRecommendedMins, perceivedPrice, pickMostEfficient, rankByEfficiency, profitRate,
+  num, cardCharge, giftCardCost, pickPrice, planPurchase, evaluateCashItem, pickResult, marketConversion, searchRange, outsideSearchRange, resolveTotals, evaluateCombo, emptyPlanReason, recommendedPrice, applyRecommendedMins, perceivedPrice, pickMostEfficient, rankByEfficiency, profitRate,
   fmt, fmtEok, GIFT_DISCOUNT_DEFAULT, CARD_TIER_BONUS_MAX, CARD_BONUS_RATE, CARD_EXTRA_RATE, GIFT_CASH_MAX, clampGiftCash, MESO_SELL_FEE, netOf,
 } from './calc.js'
 import { AUCTION_ITEMS, CREDIT_ITEMS, DEFAULT_PRICES, itemLabel } from './items.js'
@@ -20,7 +20,12 @@ const NO_PRICE = '가격을 설정하지 않았습니다.' // 가격이 0(미설
 // 계산에 쓸 가격 기준(판매가격/평균가)이 0일 때의 안내. 선택한 기준만 확인하고 다른 쪽 값으로 대신하지 않는다.
 const basisMsg = (basis) => `${basis === 'min' ? '판매가격을' : '평균가를'} 설정하지 않았습니다.`
 const NO_AFFORDABLE = '보유 캐시로 살 수 있는 품목이 없습니다.'
-const NO_CREDIT_AFFORDABLE = '보유 크레딧으로 살 수 있는 아이템이 없습니다.'
+// 크레딧 구매 계획을 보여줄 수 없는 이유(calc.js emptyPlanReason)에 맞는 안내 문구
+const creditEmptyMessage = (reason, basis) => ({
+  unit: basisMsg(basis),
+  unpriced: '살 수 있는 아이템의 판매가격을 설정하지 않았습니다.',
+  short: '보유 크레딧으로 살 수 있는 아이템이 없습니다.',
+})[reason]
 // 결과를 보여줄 수 없는 이유(calc.js pickResult의 emptyReason)에 맞는 안내 문구
 const emptyMessage = (reason, basis) => ({ unit: basisMsg(basis), setup: NO_PRICE, cash: NO_AFFORDABLE })[reason]
 const pct = (rate) => Math.round(rate * 1000) / 10 // 0.07 → 7 (부동소수점 오차 없이 퍼센트로 표시)
@@ -441,6 +446,7 @@ export default function MvpCalculatorPage() {
       key: i.key, name: i.name, price: i.creditPrice, unit: pickPrice(f.prices[i.key], f.basis),
     }))
     const credit = planPurchase(creditList, f.credit)
+    const creditReason = emptyPlanReason(creditList, f.credit) // 계획이 비었을 때의 안내용
 
     // 캐시 상품별 결과 (크레딧 판매 메소 포함, 남는 캐시 무시)
     const ctx = { cash, spent, bucketRate: num(f.bucketRate), creditMeso: credit.netMeso }
@@ -469,10 +475,10 @@ export default function MvpCalculatorPage() {
     const market = ctx.bucketRate > 0 ? marketConversion(cash, num(f.marketRate), ctx.bucketRate, spent, credit.netMeso) : null
     // 효율은 체감 구매가(캐시/억)가 낮은 순. 2번 표는 모든 품목 중 1위를 표시한다 (4번·5번은 살 수 있는 품목 중 1위인 best)
     const efficientKey = pickMostEfficient(rows)?.item.key
-    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey }
+    return { card, giftCost, autoCash, autoSpent, cash, spent, credit, creditReason, rows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey }
   }, [f])
 
-  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, rows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey } = r
+  const { card, giftCost, autoCash, autoSpent, cash, spent, credit, creditReason, rows, pickerRows, cashPlan, chosen, emptyReason, market, efficientKey } = r
   const itemMsg = emptyMessage(emptyReason, f.basis) // 최종 결과를 못 보여줄 때의 안내
   // 메소마켓 환전 결과를 못 보여줄 때의 안내: 메포 시세가 없으면 그것부터 알려 준다 (입력은 1. 재화 설정)
   const marketMsg = num(f.marketRate) > 0 ? NO_PRICE : '메포 시세를 설정하지 않았습니다. (1. 재화 설정)'
@@ -733,8 +739,7 @@ export default function MvpCalculatorPage() {
                 <span className="muted"> (수수료 {pct(MESO_SELL_FEE)}% 후) · 남는 크레딧 {fmt(credit.leftover)}</span>
               </p>
             </div>
-          // 판매가격이 있는 아이템이 있으면(best) 크레딧이 모자란 것이고, 없으면 가격을 아직 안 넣은 것이다
-          ) : <p className="warn small">{credit.best ? NO_CREDIT_AFFORDABLE : basisMsg(f.basis)}</p>
+          ) : <p className="warn small">{creditEmptyMessage(creditReason, f.basis)}</p>
         )}
       </section>
 
