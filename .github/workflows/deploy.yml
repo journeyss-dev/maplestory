@@ -22,8 +22,8 @@ jobs:
       run:
         working-directory: mvp-calculator
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -34,7 +34,7 @@ jobs:
       # GitHub Pages는 서버 라우팅이 없어서 /mvp-calculator 를 새로고침하면 404가 난다.
       # 404.html을 index.html과 같게 두면 앱이 열려서 React Router가 경로를 처리한다.
       - run: cp dist/index.html dist/404.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: mvp-calculator/dist
 
@@ -46,4 +46,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
