@@ -649,7 +649,12 @@ export default function MvpCalculatorPage() {
               ))}
               {f.customItems.map((c) => (
                 <tr key={c.id} className={efficientKey === c.id ? 'best' : ''}>
-                  <td><input type="text" className="name-input" aria-label="직접 추가한 아이템 이름" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} />{efficientKey === c.id && <span className="badge">최고 효율</span>}</td>
+                  <td>
+                    <span className="name-cell">
+                      <input type="text" className="name-input" aria-label="직접 추가한 아이템 이름" placeholder="아이템 이름" value={c.name} onChange={(e) => setCustom(c.id, 'name')(e.target.value)} />
+                      {efficientKey === c.id && <span className="badge">최고 효율</span>}
+                    </span>
+                  </td>
                   <td data-label="캐시 가격"><NumInput integer aria-label={`${c.name || '직접 추가한 아이템'} 캐시 가격`} value={c.cashPrice} onChange={setCustom(c.id, 'cashPrice')} /></td>
                   <td data-label="권장 판매가(억)">{recommendedText(c.cashPrice)}</td>
                   <td data-label="판매가격(억)"><NumInput aria-label={`${c.name || '직접 추가한 아이템'} 판매가격(억)`} warn={priceWarning(c.min, num(c.cashPrice))} value={c.min} onChange={setCustom(c.id, 'min')} /></td>

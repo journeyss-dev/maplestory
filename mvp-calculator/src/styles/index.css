@@ -177,6 +177,13 @@ th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 700; line-height: 1.25; }
 td input { min-width: 80px; height: 30px; text-align: right; }
 td input.name-input { min-width: 110px; }
+/* 표 안의 숫자 입력칸: 100만 미만("999,999")이 들어갈 만큼만 좁게 */
+td .numinput { justify-content: flex-end; }
+td .numinput input { flex: none; width: 6.5em; }
+/* 직접 추가한 품목의 이름칸 + "최고 효율" 배지: 이름칸이 남은 폭만 쓰고 배지는 가려지지 않는다 */
+.name-cell { display: flex; align-items: center; gap: 6px; }
+.name-cell input.name-input { flex: 1; width: 0; }
+.name-cell .badge { flex: none; margin-left: 0; }
 td.act { width: 1%; }
 tr.best { background: var(--best); }
 .badge {
@@ -233,9 +240,8 @@ tr.best { background: var(--best); }
   .rtable td::before { content: attr(data-label); color: var(--muted); font-size: 0.78rem; text-align: left; flex: none; }
   .rtable td:first-child { font-weight: 700; padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
   .rtable td:first-child::before, .rtable td[colspan]::before { content: none; }
-  .rtable td .numinput { width: 55%; }
   .rtable td input { min-width: 0; }
-  .rtable td > input.name-input { width: 100%; }
+  .rtable .name-cell { width: 100%; }
   .rtable td.act { width: auto; justify-content: flex-end; }
   .rtable td.act:empty { display: none; }
   /* 순위 표(손익 계산): 카드 제목 줄에 순위와 품목 이름을 나란히 둔다 */
